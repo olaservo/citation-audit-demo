@@ -8,6 +8,8 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 import { citationIndex, listCitations, type QuoteOutcome, type Stripped } from './citation-checks.ts';
+import { NAMESPACE_INTERCEPTOR, namespaceLabel, SEPARATOR } from './citation-namespace.ts';
+import { PrefixAllocator } from './citation-prefixes.ts';
 import {
     discover,
     messagesOf,
@@ -31,7 +33,10 @@ import {
 
 export type AuditMode = 'audit' | 'strip' | 'block';
 
-/** Invoker overrides for each mode. `audit` keeps the server-declared defaults. */
+/**
+ * Invoker overrides for each mode. `audit` keeps the server-declared defaults.
+ * `citation-namespace` is declared active, so it runs in every mode.
+ */
 export const MODES: Record<AuditMode, Record<string, InterceptorOverrides>> = {
     audit: {},
     strip: { 'citation-filter': { mode: 'active', timeoutMs: 2000 } },
@@ -54,6 +59,13 @@ export interface Host {
     portal: Client;
     interceptorServer: Client;
     interceptors: Interceptor[];
+    /** Gives each tool call on this host its citation prefix, unless the caller passes its own allocator. */
+    prefixes: PrefixAllocator;
+}
+
+export interface HostOptions {
+    /** A fresh allocator with a random key unless the demo, a test, or the CLI passes one. */
+    prefixes?: PrefixAllocator;
 }
 
 export async function connect(script: string, capabilities: Record<string, unknown> = {}, env?: Record<string, string>): Promise<Client> {
@@ -71,13 +83,23 @@ export async function connect(script: string, capabilities: Record<string, unkno
 }
 
 /** `citations`: the citations capability to declare. The default says this client renders citations. */
-export async function startHost(citations: Record<string, unknown> = { render: {} }): Promise<Host> {
+export async function startHost(citations: Record<string, unknown> = { render: {} }, options: HostOptions = {}): Promise<Host> {
     const portal = await connect('./portal-server.ts', { extensions: { [CITATIONS_EXTENSION]: citations } });
     const interceptorServer = await connect('./interceptor-server.ts');
     if (!interceptorServer.getServerCapabilities()?.extensions?.[INTERCEPTORS_EXTENSION]) {
         throw new Error(`the Interceptor Server does not declare ${INTERCEPTORS_EXTENSION}`);
     }
-    return { portal, interceptorServer, interceptors: await discover(interceptorServer, 'tools/call') };
+    const interceptors = await discover(interceptorServer, 'tools/call');
+    // The report keys rows by prefix, so a result delivered without one would be mislabelled.
+    if (!interceptors.some(interceptor => interceptor.name === NAMESPACE_INTERCEPTOR)) {
+        throw new Error(`the Interceptor Server does not offer ${NAMESPACE_INTERCEPTOR}`);
+    }
+    return {
+        portal,
+        interceptorServer,
+        interceptors,
+        prefixes: options.prefixes ?? new PrefixAllocator()
+    };
 }
 
 export async function closeHost(host: Host): Promise<void> {
@@ -86,6 +108,8 @@ export async function closeHost(host: Host): Promise<void> {
 }
 
 export interface Audit {
+    /** The citation prefix the host gave this tool call. Absent in audits built without a host. */
+    prefix?: string;
     /** The result as the portal server returned it. */
     result: CitedToolResult;
     validation: ValidationSummary;
@@ -97,29 +121,37 @@ export interface Audit {
     delivered?: CitedToolResult;
 }
 
-/** Receiving order from SEP-2624: validate, then mutate only if validation did not block. */
+/**
+ * Receiving order from SEP-2624: validate, then mutate only if validation did
+ * not block. `prefixes`: the scope the call's citation prefix comes from, such
+ * as a gateway's client connection. The host's own by default.
+ */
 export async function callAndAudit(
     host: Host,
     name: string,
     args: Record<string, unknown>,
-    overrides: Record<string, InterceptorOverrides> = {}
+    overrides: Record<string, InterceptorOverrides> = {},
+    prefixes: PrefixAllocator = host.prefixes
 ): Promise<Audit> {
+    // Taken here, on the invoker's side of the trust boundary, so the audited
+    // server can neither predict nor choose the labels its result ends up with.
+    const prefix = prefixes.take();
     const selected: Selected[] = host.interceptors.map(interceptor => ({
         interceptor,
         server: host.interceptorServer,
         overrides: overrides[interceptor.name],
-        config: CONFIG[interceptor.name]
+        config: interceptor.name === NAMESPACE_INTERCEPTOR ? { prefix } : CONFIG[interceptor.name]
     }));
 
     const result = (await host.portal.callTool({ name, arguments: args })) as CitedToolResult;
     const context = newContext();
     const validation = await runValidators(selected, 'tools/call', 'response', result, context);
-    if (validation.blocked) return { result, validation, error: validationError(validation) };
+    if (validation.blocked) return { prefix, result, validation, error: validationError(validation) };
 
     const mutation = await runMutators(selected, 'tools/call', 'response', result, context);
-    if (mutation.failedInterceptor) return { result, validation, mutation, error: mutationError(mutation) };
+    if (mutation.failedInterceptor) return { prefix, result, validation, mutation, error: mutationError(mutation) };
 
-    return { result, validation, mutation, delivered: mutation.payload as CitedToolResult };
+    return { prefix, result, validation, mutation, delivered: mutation.payload as CitedToolResult };
 }
 
 export interface Finding {
@@ -130,8 +162,13 @@ export interface Finding {
 }
 
 export interface CitationRow {
-    /** The citation's `id`, else its `name`, else its index. */
+    /**
+     * `originalKey` under the call's prefix, unique across the session. For a
+     * citation with an `id` it is the label in the delivered text, `k3f9-c1`.
+     */
     key: string;
+    /** The citation's `id` as the server sent it, else its `name`, else its index. Findings use these. */
+    originalKey: string;
     name?: string;
     url?: string;
     /** `flagged`: a check reported an error and the citation was not removed. */
@@ -146,6 +183,8 @@ export interface CitationRow {
 
 export interface AuditReport {
     mode: AuditMode;
+    /** The citation prefix of this tool call. */
+    prefix?: string;
     outcome: 'delivered' | 'blocked';
     /** The content blocks to deliver. Absent when blocked. */
     content?: CitedToolResult['content'];
@@ -171,14 +210,22 @@ export function report(audit: Audit, mode: AuditMode): AuditReport {
         | Record<string, QuoteOutcome>
         | undefined;
 
-    const citations = listCitations(audit.result).map(({ index, key, name, url, quotes: hasQuote, license, credit }): CitationRow => {
+    const { prefix } = audit;
+    // Checks and findings see the server's ids; rows also get the call-scoped key.
+    const scoped = (key: string, id: string | undefined) => {
+        if (!prefix) return key;
+        return id === undefined ? `${prefix}${SEPARATOR}${key}` : namespaceLabel(prefix, id);
+    };
+
+    const citations = listCitations(audit.result).map(({ index, key, id, name, url, quotes: hasQuote, license, credit }): CitationRow => {
         const reasons = findings
             .filter(finding => citationIndex(finding.path) === index && finding.severity === 'error')
             .map(finding => finding.message);
         // A quote the check did not look at is unverified.
         const quote = quotes?.[index] ?? (hasQuote ? 'unverified' : undefined);
         return {
-            key,
+            key: scoped(key, id),
+            originalKey: key,
             ...(name && { name }),
             ...(url && { url }),
             status: stripped.has(index) ? 'stripped' : reasons.length > 0 ? 'flagged' : 'passed',
@@ -193,6 +240,7 @@ export function report(audit: Audit, mode: AuditMode): AuditReport {
 
     return {
         mode,
+        ...(prefix && { prefix }),
         outcome: audit.delivered ? 'delivered' : 'blocked',
         ...(audit.delivered && { content: audit.delivered.content }),
         ...(audit.error && {

@@ -102,6 +102,7 @@ export interface CitationInfo {
     index: number;
     /** The citation's `id`, else its `name`, else its index. */
     key: string;
+    id?: string;
     name?: string;
     url?: string;
     /** Whether the citation quotes its source in `text`. */
@@ -121,13 +122,14 @@ export function listCitations(result: CitedToolResult): CitationInfo[] {
         const citation = parsed.get(index);
         if (!citation) {
             const { id, name } = keysOf(entry);
-            return { index, key: id ?? name ?? `#${index}`, ...(name && { name }), quotes: false };
+            return { index, key: id ?? name ?? `#${index}`, ...(id && { id }), ...(name && { name }), quotes: false };
         }
         const url = destination(citation, links);
         const credit = partyName(citation.publisher) ?? partyName(citation.author);
         return {
             index,
             key: citation.id ?? citation.name ?? `#${index}`,
+            ...(citation.id && { id: citation.id }),
             ...(citation.name && { name: citation.name }),
             ...(url && { url }),
             quotes: Boolean(citation.text),
@@ -330,6 +332,7 @@ export function checkUrlPolicy(result: CitedToolResult, config: UrlPolicyConfig 
     const { labels, names } = boundKeys(citations.map(({ citation }) => citation));
     for (const [label, url] of links.definitions) if (!labels.has(label)) check('content', url);
     for (const link of links.inline) if (!names.has(link.text)) check('content', link.url);
+    for (const image of links.images) check('content', image.url);
 
     return { messages, info: { urlsChecked: checked } };
 }

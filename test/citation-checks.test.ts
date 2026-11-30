@@ -101,12 +101,12 @@ test('url policy checks the markdown destination of a minimalist citation and ho
 
 test('url policy checks the markdown link beside a citation url, and links no citation is bound to', () => {
     const result = {
-        content: text(`One [c1]. See [here](http://localhost/x).\n\n[c1]: http://169.254.169.254/x\n[other]: file:///etc/passwd`),
+        content: text(`One [c1]. See [here](https://localhost/x).\n\n[c1]: https://169.254.169.254/x\n[other]: https://10.0.0.1/x`),
         _meta: meta([{ id: 'c1', url: URL_A }])
     };
     assert.deepEqual(
         checkUrlPolicy(result).messages.map(message => message.path),
-        [at(0), at(0), 'content', 'content', 'content']
+        [at(0), 'content', 'content']
     );
 });
 
@@ -289,13 +289,71 @@ test('filter keeps the marker a kept citation shares and returns sound results u
 });
 
 test('filter strips nothing for a bad link that no citation is bound to', async () => {
-    const content = text('See [the portal](http://10.0.0.1/x).');
+    const content = text('See [the portal](https://10.0.0.1/x).');
     for (const result of [{ content }, { content, _meta: meta([]) }]) {
-        assert.equal(checkUrlPolicy(result).messages.length, 2);
+        assert.equal(checkUrlPolicy(result).messages.length, 1);
         const stripped = await stripBadCitations(result, async () => undefined);
         assert.equal(stripped.result, result);
         assert.deepEqual(stripped.stripped, []);
     }
+});
+
+test('binding and url policy read the real definition, not one in a fenced block', () => {
+    const result = {
+        content: text(`\`\`\`\n[c1]: https://10.0.0.1/x\n\`\`\`\n\nClaim [c1].\n\n[c1]: ${URL_A}`),
+        _meta: meta([{ id: 'c1', url: `${URL_A}#:~:text=claim` }])
+    };
+    assert.deepEqual(checkBinding(result).messages, []);
+    assert.deepEqual(checkUrlPolicy(result).messages, []);
+    assert.equal(listCitations(result)[0]!.url, `${URL_A}#:~:text=claim`);
+    assert.equal(listCitations({ ...result, _meta: meta([{ id: 'c1' }]) })[0]!.url, URL_A);
+});
+
+test('links in code are not checked by url policy and strip nothing', async () => {
+    const content = text('Example:\n\n```md\n[docs](https://10.0.0.1/x) and [c9]\n[c9]: https://169.254.169.254/x\n```\n\nAnd `[x](https://localhost/)`.');
+    const result = { content, _meta: meta([{ name: 'A', url: URL_A }]) };
+    assert.deepEqual(checkUrlPolicy(result).messages, []);
+    assert.deepEqual(checkBinding(result).messages, []);
+    const stripped = await stripBadCitations(result, async () => undefined);
+    assert.equal(stripped.result, result);
+});
+
+test('url policy checks autolinks and inline images no citation is bound to', () => {
+    const result = { content: text('See <https://10.0.0.1/> and ![chart](https://localhost/c.png).'), _meta: meta([]) };
+    assert.deepEqual(
+        checkUrlPolicy(result).messages.map(message => message.path),
+        ['content', 'content']
+    );
+});
+
+test('binding reads markers the CommonMark way', () => {
+    // A definition in a block quote counts. A fenced, escaped, or image marker does not.
+    const result = {
+        content: text(`One [c1]. Two \\[c2\\]. Three ![chart][c3]. \`[c4]\`\n\n> [c1]: ${URL_A}\n\n[c3]: ${URL_A}`),
+        _meta: meta([{ id: 'c1' }, { id: 'c2', url: URL_A }, { id: 'c3' }])
+    };
+    const { messages, info } = checkBinding(result);
+    assert.deepEqual(info, { citations: 3, markerKeyed: 1, nameKeyed: 0, blockLevel: 2, pointerKeyed: 0 });
+    assert.deepEqual(
+        messages.map(message => message.path),
+        [at(1, '.id'), at(2, '.id')]
+    );
+});
+
+test('a marker with no citation and an invalid definition renders as literal text', () => {
+    const { messages } = checkBinding({
+        content: text(`One [c1]. Two [c2].\n\n[c1]: ${URL_A}\n[c2]: ${URL_A} unquoted title`),
+        _meta: meta([{ id: 'c1' }])
+    });
+    assert.deepEqual(messages, [{ path: 'content', message: 'marker [c2] has no citation and no link definition, so it renders as literal text', severity: 'warn' }]);
+});
+
+test('filter strips a citation without touching code that shows its marker', async () => {
+    const lookup = async () => undefined;
+    const before = `Bad [c1]. Write markers as \`[c1]\`:\n\n\`\`\`md\nClaim [c1].\n\n[c1]: https://example.org\n\`\`\`\n\n[c1]: https://10.0.0.1/x`;
+    const { result: clean, stripped } = await stripBadCitations({ content: text(before), _meta: meta([{ id: 'c1' }]) }, lookup);
+    assert.deepEqual(stripped.map(entry => entry.id), ['c1']);
+    assert.equal(clean.content![0]!.text, 'Bad. Write markers as `[c1]`:\n\n```md\nClaim [c1].\n\n[c1]: https://example.org\n```\n');
 });
 
 test('a failed invocation is a warning when failOpen is true and an error otherwise', () => {
