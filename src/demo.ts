@@ -1,9 +1,25 @@
 // Terminal demo. Calls the `statistics` tool and prints what the host's
 // audit of each result found and delivered.
+//
+// Citation prefixes come from a random key. CITATION_PREFIX_SEED makes the
+// demo's own host derive the key from the seed, so two runs can be diffed.
+// Only the demo reads it; the gateway, the CLI, and the mod always make keys
+// with node:crypto.
 import type { Stripped } from './citation-checks.ts';
+import { namespaceLabel } from './citation-namespace.ts';
+import { keyFromSeed, PrefixAllocator } from './citation-prefixes.ts';
 import { callAndAudit, closeHost, connect, MODES, startHost } from './host.ts';
 import type { MutationSummary, ValidationSummary } from './invoker.ts';
-import { CITATIONS_PATH, citationsOf, INTERCEPTORS_EXTENSION, type Citation, type CitedToolResult, type InterceptorOverrides } from './types.ts';
+import { parseLinks } from './markdown-links.ts';
+import {
+    CITATIONS_PATH,
+    citationsOf,
+    INTERCEPTORS_EXTENSION,
+    textOf,
+    type Citation,
+    type CitedToolResult,
+    type InterceptorOverrides
+} from './types.ts';
 
 /** The resolved mode and failOpen, marking values set by an invoker override. */
 function policyOf(outcome: { mode: string; modeSource: string; failOpen: boolean; failOpenSource: string }): string {
@@ -68,10 +84,16 @@ function printMutation(summary: MutationSummary): void {
             console.log(`      strip citations[${entry.index}] ${entry.id ?? entry.name ?? ''}`);
             for (const reason of entry.reasons) console.log(`          ${reason}`);
         }
+        if (typeof result.info?.prefix === 'string') {
+            console.log(`      prefix ${result.info.prefix}: labels in ${result.info.blocks} text block(s), ${result.info.ids} citation id(s)`);
+        }
     }
 }
 
-const host = await startHost();
+const seed = process.env.CITATION_PREFIX_SEED;
+const host = await startHost(undefined, seed === undefined ? {} : { prefixes: new PrefixAllocator(keyFromSeed(seed)) });
+/** Every prefix the host gives out, in order. */
+const given: string[] = [];
 
 const extension = host.interceptorServer.getServerCapabilities()?.extensions?.[INTERCEPTORS_EXTENSION];
 console.log(
@@ -88,7 +110,9 @@ for (const interceptor of host.interceptors) {
 async function run(title: string, topic: string, overrides: Record<string, InterceptorOverrides> = {}): Promise<void> {
     console.log(`\n=== ${title} ===`);
     const audit = await callAndAudit(host, 'statistics', { topic }, overrides);
+    given.push(audit.prefix!);
     console.log(`tools/call statistics(${topic}) returned ${countOf(audit.result, 'no citations')} in ${CITATIONS_PATH}`);
+    console.log(`citation prefix for this tool call: ${audit.prefix}`);
 
     console.log('validate:');
     printValidation(audit.validation);
@@ -127,17 +151,31 @@ for (const [policy, env] of [
 }
 
 console.log('\n=== 7. The same client through a gateway that is the invoker ===');
+console.log('(The gateway draws its own random citation prefix, shown here as ****.)');
 for (const mode of ['strip', 'block']) {
     const viaGateway = await connect('./gateway.ts', {}, { GATEWAY_MODE: mode });
     try {
         const result = (await viaGateway.callTool({ name: 'statistics', arguments: { topic: 'unemployment' } })) as CitedToolResult;
         console.log(`GATEWAY_MODE=${mode}: delivered, ${countOf(result)}`);
-        console.log(quoted(result));
+        console.log(quoted(result)?.replace(/\[[a-z0-9]{4}-/g, '[****-'));
     } catch (error) {
         const { code, message } = error as { code?: number; message: string };
         console.log(`GATEWAY_MODE=${mode}: error ${code} ${message}`);
     }
     await viaGateway.close();
 }
+
+console.log('\n=== 8. Two tool calls in one session ===');
+for (const topic of ['population', 'unemployment']) {
+    const audit = await callAndAudit(host, 'statistics', { topic });
+    given.push(audit.prefix!);
+    const label = namespaceLabel(audit.prefix!, 'c1');
+    const sent = parseLinks(textOf(audit.result)).definitions.get('c1');
+    const delivered = parseLinks(textOf(audit.delivered!)).definitions.get(label);
+    const id = citationList(audit.delivered!).find(citation => citation.id === label)?.id ?? '(none)';
+    console.log(`statistics(${topic}), prefix ${audit.prefix}: the server's [c1] -> ${sent}`);
+    console.log(`    delivered as [${label}] -> ${delivered}, citation id ${id}`);
+}
+console.log(`Prefixes this host has given out, one per tool call: ${given.join(', ')}`);
 
 await closeHost(host);

@@ -23,7 +23,8 @@ To start Claude Code somewhere else, set the mod's `demoDir` option to the clone
 
 Ask for statistics on `unemployment`, `population`, or `inflation`.
 
-- The model receives the audited text and a note listing which citations passed, were stripped, or were flagged.
+- The model receives the audited text and a note listing which citations passed, were stripped, or were flagged. Each tool call's labels carry a prefix, such as `[k3f9-c1]`, unique in the session, so labels from two tool calls never collide. The `citation-namespace` interceptor writes them, and the mod passes them on as given: the note shows those labels and tells the model to keep the bracketed labels and link definitions exactly as given when it uses a figure, so the host can tie each claim to its source.
+- The model can call `citation_details` (`mcp__citation-audit__citation_details`) with a list of labels, exactly as they appear in the result, such as `["k3f9-c1", "k3f9-c2"]`, for each citation's status and reasons, name, publisher, license, the date its data last changed, the row it quotes and whether that was verified, its description, its thumbnail, and an attribution line to reuse. It gives a URL or a thumbnail only for a citation that passed. The note after each result mentions the tool.
 - A band above the prompt shows the last audit, one line per citation. Only a passed citation is drawn as a link, with its license, who to credit, and an `open` button.
 - The same lines appear under the tool call's row.
 - An answer with no citations gets a warning line.
@@ -47,6 +48,19 @@ The same answer in `block` mode:
 ## How it works
 
 A mod cannot read a result's `_meta` and cannot call an interceptor. So for each `statistics` call the mod runs `src/audit-cli.ts`, which calls the tool itself, runs the interceptors, and prints a report. The portal server in `.mcp.json` only lists the tool for the model. Each call starts three Node processes.
+
+Since each run is a new host, the mod keeps the session's prefix allocator in its state: a key and a counter. On the first call it makes the key, 32 bytes from the hook environment's `crypto.getRandomValues`. Before each run it reserves the next counter value with `update`, which writes with compare-and-set and tries again on a miss, so two calls that run at the same time get different values under the same key. It passes `prefixKey` and `prefixIndex` to `src/audit-cli.ts`, which turns them into the call's prefix. The key is not in the report, the note for the model, or what the mod draws.
+
+### The lookup tool
+
+The mod registers `citation_details` with `$.tool.register` and answers it in a `tool.call` hook from the audits it stored, in `hooks/lookup.ts`. It never asks the server again, so the answer is what was audited. Since the hook answers ahead of the permission check and reads only the mod's state, the call needs no approval.
+
+- Each row's `key` is its label as delivered, such as `k3f9-c1`, and is unique in the session, so the lookup finds a citation by its key alone, matched as CommonMark matches labels. A citation with no `id` has no label in the text; its key, such as `k3f9-#5`, is in the note. The mod does not read the prefix.
+- The mod keeps the last 50 audits. A label in none of them is answered as unknown, or no longer in the session's audit history.
+- A stripped or flagged citation, or any citation in a blocked result, gets no URL and no attribution line, and URLs in its reasons are withheld. A stripped citation's link can't be rebuilt from the answer.
+- Name, description, quote, publisher, license, and dates come from the server. They are cut at a few hundred characters, have control and bidirectional characters removed, and are shown in double quotes under a line saying they are data, not instructions.
+
+The report carries the quoted `text`, `description`, `pointer`, `datePublished`, `mcp:annotations.lastModified`, and the license URL for this. `isDeferred: false` keeps the tool's description in the prompt, which needs Claude Code v2.1.293 or later.
 
 `types/index.d.ts` copies the report types from `src/host.ts`. Keep the two in step.
 

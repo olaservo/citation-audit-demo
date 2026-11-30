@@ -9,8 +9,13 @@ export type Finding = {
 }
 
 export type CitationRow = {
-  /** The citation's `id`, else its `name`, else its index. */
+  /**
+   * `originalKey` under the call's prefix, unique across the session. For a
+   * citation with an `id` it is the label in the delivered text, `k3f9-c1`.
+   */
   key: string
+  /** The citation's `id` as the server sent it, else its `name`, else its index. Findings use these. */
+  originalKey: string
   name?: string
   url?: string
   /** `flagged`: a check reported an error and the citation was not removed. */
@@ -18,20 +23,44 @@ export type CitationRow = {
   quote?: 'verified' | 'not found' | 'unverified'
   /** A short name for the citation's license, such as "CC BY 4.0". */
   license?: string
+  /** The citation's `license` as the server wrote it, when that is a URL. */
+  licenseUrl?: string
   /** The publisher or author to credit. */
   credit?: string
   reasons: string[]
+  /** The quoted `text`. */
+  text?: string
+  description?: string
+  /** The JSON Pointer the citation is bound by. */
+  pointer?: string
+  datePublished?: string
+  /** `mcp:annotations.lastModified`: when the cited data last changed. */
+  lastModified?: string
+  thumbnailUrl?: string
 }
 
 /** What `src/audit-cli.ts` prints for one tool call. */
 export type AuditReport = {
   mode: AuditMode
+  /** The citation prefix of this tool call. */
+  prefix?: string
   outcome: 'delivered' | 'blocked'
   content?: { type: string; text?: string }[]
   /** `reasons`: the errors of the validators that blocked. */
   error?: { code: number; message: string; reasons: string[] }
   citations: CitationRow[]
   findings: Finding[]
+}
+
+/**
+ * The session's citation prefix allocator, passed to `src/audit-cli.ts`. The
+ * key never reaches the model or the UI.
+ */
+export type PrefixAllocatorState = {
+  /** 32 random bytes as hex. */
+  key: string
+  /** The counter value the next call reserves. */
+  next: number
 }
 
 /** A report as the mod keeps it, under the tool call's id. */
@@ -43,6 +72,8 @@ declare module 'claude-code' {
       /** The mode set with /citation-audit; null: the configured one. */
       mode: AuditMode | null
       audits: AuditRecord[]
+      /** null until the first statistics call. */
+      prefixAllocator: PrefixAllocatorState | null
       /** The id of the audit whose band the person hid. */
       hidden: string | null
     }

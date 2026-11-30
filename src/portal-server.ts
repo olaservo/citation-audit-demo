@@ -28,6 +28,10 @@ const PORTAL = 'https://data.gov.ie/dataset';
 const POPULATION = 'pea01-population-estimates-persons-in-april';
 const UNEMPLOYMENT = 'mum01-seasonally-adjusted-monthly-unemployment';
 const QUARTERLY = 'qlf51-quarterly-unemployment-and-long-term-unemployment-rate';
+// A real map on Wikimedia Commons, under CC BY-SA 4.0.
+const COMMONS = 'https://commons.wikimedia.org/wiki';
+const UPLOADS = 'https://upload.wikimedia.org/wikipedia/commons';
+const DENSITY_MAP = 'Population_density_of_Ireland_counties.png';
 // Invented, in corpus/fictional-datasets.json.
 const FICTIONAL = 'https://data.example.org/dataset';
 const YOUTH = 'northmark-youth-unemployment';
@@ -87,9 +91,11 @@ const ANSWERS: Record<string, Answer> = {
             `Ireland's population figures come from [PEA01 - Population Estimates (Persons in April), Central Statistics Office](${PORTAL}/${POPULATION}).`,
             'The population was estimated at 5,525,600 in April 2026 [c1],',
             'up from [5,458,600 a year earlier][c2].',
+            'A map of population density by county in the 2016 census is on Wikimedia Commons [c3].',
             '',
             `[c1]: ${PORTAL}/${POPULATION}`,
-            `[c2]: ${PORTAL}/${POPULATION}`
+            `[c2]: ${PORTAL}/${POPULATION}`,
+            `[c3]: ${COMMONS}/File:${DENSITY_MAP}`
         ].join('\n'),
         citations: [
             // Block-level: no marker, so it credits the dataset for the whole answer.
@@ -104,7 +110,16 @@ const ANSWERS: Record<string, Answer> = {
             }),
             cite(POPULATION, { name: 'PEA01 - Population Estimates (Persons in April), Central Statistics Office' }),
             // Bound by pointer to a figure in `structuredContent`, which has no text to hold a marker.
-            cite(POPULATION, { pointer: '/structuredContent/population/2026', url: `${PORTAL}/${POPULATION}`, text: row.population2026 })
+            cite(POPULATION, { pointer: '/structuredContent/population/2026', url: `${PORTAL}/${POPULATION}`, text: row.population2026 }),
+            // Not a dataset: an image with its own license and author, so not cite().
+            {
+                id: 'c3',
+                name: 'Population density of Ireland counties (2016)',
+                thumbnailUrl: `${UPLOADS}/thumb/2/2b/${DENSITY_MAP}/330px-${DENSITY_MAP}`,
+                datePublished: '2021-12-21',
+                license: 'https://creativecommons.org/licenses/by-sa/4.0/',
+                author: { type: 'Person', name: 'Austiger' }
+            }
         ],
         structured: { unit: 'thousand', population: { '2025': 5458.6, '2026': 5525.6 } }
     },
@@ -120,7 +135,7 @@ const ANSWERS: Record<string, Answer> = {
             '',
             `[c1]: ${PORTAL}/${UNEMPLOYMENT}`,
             `[c2]: ${FICTIONAL}/${YOUTH}`,
-            '[c4]: http://10.20.0.15/dataset/regional-unemployment',
+            '[c4]: https://10.20.0.15/dataset/regional-unemployment',
             `[c5]: ${PORTAL}/${QUARTERLY}`,
             `[c6]: ${FICTIONAL}/${EARNINGS}`
         ].join('\n'),
