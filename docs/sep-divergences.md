@@ -12,6 +12,7 @@ The demo follows SEP-3094 (citations) at 109bbfe and SEP-2624 (interceptors) at 
 | Each citation can say whether it is for the user or the model (`audience`). | No `audience`. | Few clients act on it, and the proposed result shape removes it from tool results. The demo decides by placement: markers in the text are for the model, citation details in `_meta` are for the host. |
 | A citation is tied to a claim by a markdown link in the text. | Also allows `pointer`, a JSON Pointer to a value in the result. | Structured data has no text to put a link in. |
 | No license field. | Reads `license`, and the portal can refuse a client that won't show citations. | Open data licenses often require credit. This was the use case the Open Knowledge Foundation raised. |
+| No uniqueness rule for `id`, and nothing about ids across results. | The host rewrites the labels and every `id` in a result under a prefix for the tool call, unique in the session and unpredictable without the host's key, and keeps the visible text: `[c1]` becomes `[c1][k3f9-c1]`, and `[c1]: url` becomes `[k3f9-c1]: url`. | Two results in one session can both cite `[c1]` for different sources. Call-scoped labels are a host and interceptor convention, not part of either SEP. See "Call-scoped labels" in the [README](../README.md#call-scoped-labels). |
 
 ## SEP-2624
 
@@ -20,6 +21,7 @@ The demo follows SEP-3094 (citations) at 109bbfe and SEP-2624 (interceptors) at 
 | Does not say what an interceptor receives for a response. | Sends the whole tool result, including `_meta`. | The checks compare the text with the citations in `_meta`, so they need both. |
 | Shows error paths as dotted names. | Uses paths like `_meta["io.github.olaservo/citations"][2].url`. | The key contains dots and a slash. |
 | A mutator cannot see what the validators found. | The filter runs the checks again itself. | It has no other way to know which citations failed. |
+| (Not covered.) | `citation-namespace` gets a fresh `config` on every tool call, holding the prefix the host gave it. It declares `mode: "active"`, so it applies even when the host leaves the other interceptors in audit mode. | The key stays on the host's side of the trust boundary, and the Interceptor Server stays deterministic. Renaming changes no claim or source, so there is nothing to shadow first. |
 
 ## Does the model see `_meta`?
 

@@ -1,18 +1,22 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AuditMode, AuditRecord, AuditReport, CitationRow } from '../types'
+import type { AuditMode, AuditRecord, AuditReport, CitationRow, PrefixAllocatorState } from '../types'
+import { answerLookup, HISTORY, lookupHint, TOOL_NAME, TOOL_SPEC, withoutUrls } from './lookup'
 
 /** A drawing surface's elements, as `$.ui.resolve` hands them. */
 type Els = ReturnType<EngineInterface['ui']['resolve']>
 
 const PANE = 'citation-audit'
+/** The name Claude calls the lookup tool by: `mcp__`, this plugin's name, and the registered name. */
+const LOOKUP_TOOL = `mcp__citation-audit__${TOOL_NAME}`
 const MODES: readonly AuditMode[] = ['audit', 'strip', 'block']
 const MARK = { passed: '+', stripped: '-', flagged: '!' } as const
 const COLOR = { passed: 'success', stripped: 'error', flagged: 'warning' } as const
 
 const mode = atom({ plugin: 'citation-audit', key: 'mode' } as const, null as AuditMode | null)
 const audits = atom({ plugin: 'citation-audit', key: 'audits' } as const, [] as AuditRecord[])
+const allocator = atom({ plugin: 'citation-audit', key: 'prefixAllocator' } as const, null as PrefixAllocatorState | null)
 const hidden = atom({ plugin: 'citation-audit', key: 'hidden' } as const, null as string | null)
 
 function isMode(value: unknown): value is AuditMode {
@@ -48,8 +52,29 @@ function counts(citations: readonly CitationRow[]): string {
   return citations.length === 0 ? 'no citations' : tally(citations).map(part => part.text).join(', ')
 }
 
+/** Whether the citation has an `id`, so its key is a label in the text. Else it is keyed by its name or index. */
+function hasLabel(c: CitationRow): boolean {
+  return c.originalKey !== c.name && !/^#\d+$/.test(c.originalKey)
+}
+
+/** A citation with no label by its name, else its place in the list, such as "entry #5". */
+function unlabelledName(c: CitationRow): string {
+  return c.name ?? `entry ${c.originalKey}`
+}
+
+/**
+ * How the model's note names a citation: as the text references it,
+ * `[c1][k3f9-c1]`, the visible label then the delivered one. A stripped one by
+ * its key. One with no label is named and marked so, as its key is no label
+ * the text has.
+ */
+function refOf(c: CitationRow): string {
+  if (!hasLabel(c)) return `(no label) ${unlabelledName(c)}`
+  return c.status === 'stripped' ? c.key : `[${c.originalKey}][${c.key}]`
+}
+
 function citationLine(c: CitationRow): string {
-  return [`[${c.key}]`, c.name, c.url, c.license && `license ${c.license}`, c.credit && `credit ${c.credit}`, c.quote && `quote ${c.quote}`]
+  return [refOf(c), hasLabel(c) && c.name, c.url, c.license && `license ${c.license}`, c.credit && `credit ${c.credit}`, c.quote && `quote ${c.quote}`]
     .filter(Boolean)
     .join('  ')
 }
@@ -101,9 +126,8 @@ function citationRows({ Box, Button, Link, Text }: Els, citations: readonly Cita
   return failedFirst.map((c, i) => {
     const url = c.status === 'passed' ? c.url : undefined
     const word = rowWord(c)
-    // A citation with no id is keyed by its name: show the name once.
-    const key = c.key === c.name ? '' : `[${c.key}]`
-    const label = [key, c.name].filter(Boolean).join(' ')
+    // A citation with no id has no label in the text: show its name alone.
+    const label = hasLabel(c) ? [`[${c.key}]`, c.name].filter(Boolean).join(' ') : unlabelledName(c)
     return (
       <Box>
         <Box flexShrink={0}>
@@ -154,15 +178,32 @@ async function openUrl($: EngineInterface, url: string): Promise<void> {
 /** Where the citations sit in a tool result. Matches CITATIONS_PATH in src/types.ts. */
 const CITATIONS_PATH = '_meta["io.github.olaservo/citations"]'
 
+/** A citation prefix key: 32 random bytes as hex, from the hook environment's Web Crypto. */
+function newPrefixKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Reserves this call's counter value, and makes the session's key on the
+ * first call. `update` writes with compare-and-set and tries again on a miss,
+ * so calls that overlap get different values under the same key.
+ */
+async function reservePrefix($: EngineInterface): Promise<{ prefixKey: string; prefixIndex: number }> {
+  const reserved = await update($, allocator, state => ({ key: state?.key ?? newPrefixKey(), next: (state?.next ?? 0) + 1 }))
+  return { prefixKey: reserved!.key, prefixIndex: reserved!.next - 1 }
+}
+
 /**
  * Runs the host in src/audit-cli.ts: it calls the tool itself, as a client
  * that declares citations, and runs the interceptors over the result. Claude
  * Code's own MCP client hands a mod the result's `content` and not its `_meta`.
  */
 async function runAudit($: EngineInterface, dir: string, current: AuditMode, args: Record<string, unknown>): Promise<AuditReport> {
+  // Each run is a fresh host, so it is handed the session's key and the counter value reserved for this call.
+  const reserved = await reservePrefix($)
   const ran = await $.process.run(['node', '--import', 'tsx', 'src/audit-cli.ts', current], {
     cwd: dir,
-    stdin: JSON.stringify({ name: 'statistics', arguments: args }),
+    stdin: JSON.stringify({ name: 'statistics', arguments: args, ...reserved }),
     timeoutMs: 60_000,
   })
   if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').pop() || `audit-cli exited ${ran.exitCode}`)
@@ -172,11 +213,19 @@ async function runAudit($: EngineInterface, dir: string, current: AuditMode, arg
 /** What the model reads after the result: Claude Code passes it no citations. */
 function contextFor(report: AuditReport): string {
   const by = (status: CitationRow['status']) => report.citations.filter(c => c.status === status)
-  const withReasons = (c: CitationRow) => `- [${c.key}] ${c.reasons.join('; ')}`
+  // As in citation_details: a stripped citation's URLs stay out of what the model reads.
+  const withReasons = (c: CitationRow) => `- ${refOf(c)} ${(c.status === 'stripped' ? c.reasons.map(withoutUrls) : c.reasons).join('; ')}`
   // A marker with no entry is a finding on `content`, not on a citation.
   const other = report.findings.filter(f => f.severity !== 'info' && !f.path?.startsWith(`${CITATIONS_PATH}[`))
+  const delivered = report.citations.find(c => hasLabel(c) && c.status !== 'stripped')
+  // The lookup takes a row's key, so the example is a label: a delivered one when there is one.
+  const example = delivered ?? report.citations.find(hasLabel)
   return [
     `Citation audit (mode ${report.mode}): ${counts(report.citations)}.`,
+    ...(delivered
+      ? [`When you use a figure, keep its link and link definition exactly as given, such as ${refOf(delivered)} and [${delivered.key}]: <url>, so the host can tie the claim to its source.`]
+      : []),
+    ...(example ? [lookupHint(LOOKUP_TOOL, example.key, example === delivered ? example.originalKey : undefined)] : []),
     ...(by('passed').length ? ['Citations that passed every check:', ...by('passed').map(c => `- ${citationLine(c)}`)] : []),
     ...(by('stripped').length
       ? ['Removed from the result because a check failed. Those claims are now uncited, so do not present them as sourced:', ...by('stripped').map(withReasons)]
@@ -196,6 +245,7 @@ export const register: Register = (on, options) => {
       description: 'Show the citation audits in a pane, or set the mode',
       argumentHint: '[audit|strip|block]',
     })
+    await $.tool.register(TOOL_SPEC)
     $.ui.status(await currentMode($, configured))
     return next(e)
   })
@@ -226,8 +276,11 @@ export const register: Register = (on, options) => {
       return { deny: `citation-audit: the audit could not run: ${err instanceof Error ? err.message : String(err)}` }
     }
 
+    // A tool error was not audited: the model gets it with no note, and it is not counted or kept.
+    if (report.isError) return { result: report.content ?? [] }
+
     const { content, ...record } = report
-    await update($, audits, list => [...list, { ...record, id, topic: String(args.topic ?? '') }].slice(-50))
+    await update($, audits, list => [...list, { ...record, id, topic: String(args.topic ?? '') }].slice(-HISTORY))
     await update($, hidden, () => null)
     $.ui.status(`${current} · ${report.outcome === 'blocked' ? 'blocked' : counts(report.citations)}`)
 
@@ -237,6 +290,12 @@ export const register: Register = (on, options) => {
     }
     return { result: content, context: [contextFor(report)] }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'citation-audit: its hook failed.' }))
+
+  // Answered from the stored audits, ahead of the permission check: the lookup reads only the mod's own state.
+  on('tool.call', { tool: LOOKUP_TOOL }, async ($, e) => {
+    const { tool: _tool, tool_use_id: _id, agentId: _agent, requestMeta: _meta, ...args } = e as unknown as Record<string, unknown>
+    return { result: answerLookup(args, await read($, audits)) }
+  }).catch(() => ({ result: 'citation-audit: the citation lookup failed.' }))
 
   // The audited citations, under the tool call's own row.
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {

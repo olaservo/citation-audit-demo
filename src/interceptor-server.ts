@@ -1,5 +1,5 @@
-// Interceptor Server (SEP-2624): hosts four citation validators and one
-// mutator, and nothing else. Serves `interceptors/list` and
+// Interceptor Server (SEP-2624): hosts four citation validators and two
+// mutators, and nothing else. Serves `interceptors/list` and
 // `interceptor/invoke` over stdio.
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -22,6 +22,7 @@ import {
     type CheckOutput,
     type SourceLookup
 } from './citation-checks.ts';
+import { NAMESPACE_INTERCEPTOR, namespaceCitations, NamespaceConfigSchema, type NamespaceConfig } from './citation-namespace.ts';
 import {
     hookMatches,
     INTERCEPTORS_EXTENSION,
@@ -143,6 +144,29 @@ const INTERCEPTORS: Hosted[] = [
         mutate: async (result, config) => {
             const { result: payload, stripped } = await stripBadCitations(result, lookupSource, config);
             return { modified: stripped.length > 0, payload, info: { stripped } };
+        }
+    },
+    {
+        descriptor: {
+            name: NAMESPACE_INTERCEPTOR,
+            version: '0.1.0',
+            description:
+                "Rewrites the result's link labels and citation ids under a prefix the invoker generates for each tool call, so labels from different tool calls cannot collide",
+            type: 'mutation',
+            hooks: HOOKS,
+            // Renaming is not a judgment about the result that an operator
+            // should first watch in audit mode, and labels from two calls must
+            // never meet unprefixed. So it runs in every host mode.
+            mode: 'active',
+            // Last, after citation-filter (-10000): mutators run in ascending
+            // priority, and the checks and the filter report the server's own ids.
+            priorityHint: 10000
+        },
+        // The prefix comes from the invoker, so this server stays deterministic.
+        config: NamespaceConfigSchema,
+        mutate: async (result, config) => {
+            const { result: payload, blocks, ids } = namespaceCitations(result, config as NamespaceConfig);
+            return { modified: payload !== result, payload, info: { prefix: config.prefix, blocks, ids } };
         }
     }
 ];
