@@ -65,10 +65,12 @@ sequenceDiagram
     Note over H,I: If an active validator reports an error, the host returns -32602 and stops here
     H->>I: interceptor/invoke citation-filter
     I-->>H: modified, payload
+    H->>I: interceptor/invoke citation-namespace, with this tool call's prefix
+    I-->>H: modified, payload
     Note over H: The host delivers the result
 ```
 
-All five interceptors hook the `tools/call` response and declare `mode: "audit"`. The host can override that per interceptor.
+All six interceptors hook the `tools/call` response. Five interceptors run with `mode: "audit"` for demo purposes, and `citation-namespace` runs with `mode: "active"` to rewrite the citation labels into namespaces. The host can override that per interceptor.
 
 | Name | Type | Reports or does |
 | --- | --- | --- |
@@ -77,18 +79,38 @@ All five interceptors hook the `tools/call` response and declare `mode: "audit"`
 | `citation-quote-check` | validation | A quoted `text` that is not in the cited dataset. `failOpen: true`. |
 | `citation-license` | validation | A citation with no `license`, or an attribution license with no `publisher` or `author` to credit. |
 | `citation-filter` | mutation | Removes citations with an error from the first three checks, with their markers. The claim stays in the text, uncited. |
+| `citation-namespace` | mutation | Rewrites the link labels in the text and every citation `id` under a prefix the host gives the tool call, keeping the visible text: `[c1]` becomes `[c1][k3f9-c1]`. `mode: "active"`, and runs after the filter. |
 
 The filter never removes a citation for a license error, because that would also remove the credit the license requires.
 
+A result with `isError: true`, such as the portal's answer to invalid arguments, is not an answer whose claims need sources, so no interceptor runs on it. The host passes it on without any citations it carries, so none reach a client unchecked. The gateway logs it as a tool error, and the mod passes it to the model with no note and does not count or keep it.
+
+### Call-scoped labels
+
+A citation `id` such as `c1` is a label local to one tool result. The `population` and `unemployment` results both cite `[c1]`, for PEA01 and MUM01, so once the model has both, `[c1]` is ambiguous. SEP-3094 has no uniqueness rule for `id`. So the host gives each tool call a prefix of four characters from `[a-z0-9]`, unique in the session, and `citation-namespace` rewrites the result under it.
+
+- Only the reference part of a link is rewritten, so the reader still sees the server's label. A shortcut `[c1]` or collapsed `[c1][]` reference becomes the full reference `[c1][k3f9-c1]`, which renders as "c1"; a full reference `[text][c2]` becomes `[text][k3f9-c2]`; an image reference `![alt][c1]` becomes `![alt][k3f9-c1]`; and a definition `[c1]: url` becomes `[k3f9-c1]: url`. A shortcut reference is never followed by a link label, or CommonMark would have parsed it as a full one, so the label appended to it cannot join with the text after it.
+- Every label with a definition or a citation is rewritten, so a server cannot point into another tool call's labels. A marker with neither renders as literal text either way, so it is left as sent: the demo's `[c3]` is delivered as `[c3]`. A marker with a citation and no definition is rewritten, so it still binds to its citation, though CommonMark renders `[c5][k3f9-c5]` as literal text. One shaped like a prefixed label is rewritten anyway: a server that sends `[abcd-c1]` gets `[abcd-c1][k3f9-abcd-c1]`. Labels are written in CommonMark's normalized form, so `[C1]` becomes `[C1][k3f9-c1]` and `[c1]` becomes `[c1][k3f9-c1]`, and duplicate ids within a single tool call share the same rewritten label. Code spans, code blocks, and raw HTML are left alone.
+- Citations bound by `name` or `pointer`, and block-level ones with no `id`, have no label, so their text is not changed. The report carries the tool call's `prefix`, and each row has the call-scoped `key` and the server's `originalKey`.
+- The checks and the filter run first and see the server's own ids, so findings name the original labels. A marker with no citation has no row to carry the call-scoped key, so the report names it by the label as delivered, and lists it in `uncitedMarkers`: `[c3]` for one with no definition, which is left as sent, and `[k3f9-c3]` for one with a definition.
+- The prefix travels in the interceptor's per-call `config`, so the key stays with the host, and the Interceptor Server stays deterministic. The interceptor declares `mode: "active"` instead of being added to each host mode: renaming changes no claim and no source, so there is nothing to watch in audit mode first, and labels from two tool calls should never be delivered unprefixed.
+- Prefixes come from a keyed counter, in `src/citation-prefixes.ts`. Each scope holds a random 32-byte key from `node:crypto` and a counter. The prefix of a tool call is its counter value run through a permutation of all 36^4 prefixes, keyed by the scope's key: a 10-round Feistel network with HMAC-SHA256 rounds, cycle-walked into range. So the first 1,679,616 tool calls in a scope get distinct prefixes, no one without the key can tell which prefix comes next, and the state stays one key and one number.
+- The demo's host is one scope, and `src/gateway.ts` gives each client connection its own. `src/audit-cli.ts` is a new host for each tool call, so the mod keeps the session's key and counter in its state. It reserves the next counter value before it runs the CLI, so calls that overlap get different values, and passes the key and the value on stdin. The key never reaches the model or the UI.
+
+Limits: four characters of `[a-z0-9]` give 1,679,616 prefixes in a scope. A scope that has used them all refuses further tool calls, since every later prefix would repeat an earlier one. Without the key, a server can guess another tool call's prefix only by chance. The prefix is not a cryptographic commitment. A guess matters only for text the rewrite skips, since every label a server sends is prefixed again. The host trusts its Interceptor Server to apply the prefix it sends. Lookalike text in prose, code, or escaped brackets is not rewritten, since it is not a label. Two tool calls that cite the same URL still get two labels; nothing merges them. A label longer than 994 characters would pass CommonMark's 999-character limit once prefixed, and stop being a label.
+
 ## What the demo shows
 
-1. `population`: sound citations in the SEP's three link forms, one block-level citation, and one bound by `pointer` to a figure in `structuredContent`. Everything passes.
+1. `population`: sound citations in the SEP's three link forms, one block-level citation, one bound by `pointer` to a figure in `structuredContent`, and a county density map on Wikimedia Commons with its own license, author, and thumbnail. Everything passes.
 2. `unemployment` in audit mode: two sound citations and four flawed ones (a figure the dataset does not contain, an entry with no `id`, `name`, or `url`, a private staging URL, and a share-alike dataset with nobody to credit). The text also has a `[c3]` marker with no citation, which is a warning. Findings are logged and the result is delivered unchanged.
 3. The same call with the filter promoted to `active`. Three citations are stripped. The share-alike one is delivered flagged.
 4. The same call with three validators also promoted to `active`. The result is blocked with `-32602`.
 5. `inflation`: no citations, delivered with a warning.
 6. A client that declares no citation support gets the text and no citations in `_meta`. With `PORTAL_REQUIRE_RENDER=1` the portal refuses it with a tool error.
 7. That client calls through `src/gateway.ts`, which runs the audit for it. `strip` mode returns the stripped text and `block` mode returns `-32602`.
+8. Two tool calls in one session: `population`, then `unemployment`, on the same host. Both servers' results cite `[c1]`, and they are delivered under two prefixes, each with its own destination.
+
+Every delivered result, in every scenario, has its labels under the tool call's prefix. The prefixes differ on each run, since the key is random. `CITATION_PREFIX_SEED=<any string> npm run demo` makes the demo's own host derive its key from the seed with SHA-256, so two runs can be compared. The gateway in scenario 7 always makes a random key, so the demo prints its prefix as `****`.
 
 Each citation ends the audit `passed`, `flagged` (an error, not removed), or `stripped`. Only an `error` finding flags, strips, or blocks. A passed citation that quotes its source is shown as `verified` or, when the auditor has no copy of the source, `unverified`.
 
@@ -121,14 +143,15 @@ The main differences and their reasons are in [docs/sep-divergences.md](docs/sep
 - The filter's own run of the three checks uses their default severities.
 - `mcp:annotations.lastModified` carries CKAN's date for the data's last update, with no time. The SEP's JSON-LD context types it `xsd:dateTime`.
 - `@context` is ignored. Every citation is read in the default MCP format.
-- Mutator ordering, `failOpen`, and hook narrowing in `src/invoker.ts`, and the timeout in `src/interceptor-server.ts`, are implemented but never triggered by the demo.
-- `src/markdown-links.ts` is a small scanner, not a CommonMark parser.
+- `failOpen` and hook narrowing in `src/invoker.ts`, and the timeout in `src/interceptor-server.ts`, are implemented but never triggered by the demo. Mutator ordering is: the filter runs before `citation-namespace`.
+- `src/markdown-links.ts` parses the text as CommonMark, with no GFM extensions: a bare URL or raw HTML link is not checked. It also counts a `[c1]` marker that has no definition, which CommonMark treats as literal text, so the binding check can warn about it.
 
 ## Open questions
 
 ### Showing citations
 
 - The model sees the markers and links but not the citation details. Is that enough for it to cite well, or should the host pass some details on?
+- The host makes labels unique per tool call by prefixing them, which neither SEP asks for. Should the SEP say that `id` is scoped to one result and leave the rest to hosts, or should servers make ids globally unique? And when two tool calls cite the same URL, should the host merge their labels?
 - If the model's answer leaves out a marker, does a client that said it shows citations still have to show that one?
 - Should a server send citations to a client that did not say it supports them? SEP-3094 says it should omit them. Nothing in the MCP specification stops a server putting them in `_meta`.
 

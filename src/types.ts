@@ -162,6 +162,7 @@ export interface CitedToolResult {
     content?: Array<{ type: string; text?: string }>;
     structuredContent?: unknown;
     _meta?: Record<string, unknown>;
+    isError?: boolean;
 }
 
 /** The text the model reads. In the current result shape that is the text blocks of `content`. */

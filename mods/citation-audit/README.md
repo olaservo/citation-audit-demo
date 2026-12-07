@@ -23,10 +23,11 @@ To start Claude Code somewhere else, set the mod's `demoDir` option to the clone
 
 Ask for statistics on `unemployment`, `population`, or `inflation`.
 
-- The model receives the audited text and a note listing which citations passed, were stripped, or were flagged.
+- The model receives the audited text and a note listing which citations passed, were stripped, or were flagged. Each tool call's references and link definitions carry a prefix, unique in the session, so labels from two tool calls never collide, while the visible text stays the server's: `[c1]` arrives as `[c1][k3f9-c1]`, which renders as "c1". The `citation-namespace` interceptor writes them, and the mod passes them on as given: the note names each citation in that form and tells the model to keep the bracketed labels and link definitions exactly as given when it uses a figure, so the host can tie each claim to its source.
 - A band above the prompt shows the last audit, one line per citation. Only a passed citation is drawn as a link, with its license, who to credit, and an `open` button.
 - The same lines appear under the tool call's row.
 - An answer with no citations gets a warning line.
+- A call the server answers with an error, such as invalid arguments, is not audited: the model gets the error with no note, and the band, the pane, and the count of audited calls leave it out.
 - `/citation-audit` opens a pane with the findings. `/citation-audit audit`, `strip`, or `block` sets the mode, matching scenarios 2 to 4 in the main README.
 - In `block` mode the model receives the `-32602` error in place of the result.
 
@@ -47,6 +48,8 @@ The same answer in `block` mode:
 ## How it works
 
 A mod cannot read a result's `_meta` and cannot call an interceptor. So for each `statistics` call the mod runs `src/audit-cli.ts`, which calls the tool itself, runs the interceptors, and prints a report. The portal server in `.mcp.json` only lists the tool for the model. Each call starts three Node processes.
+
+Since each run is a new host, the mod keeps the session's prefix allocator in its state: a key and a counter. On the first call it makes the key, 32 bytes from the hook environment's `crypto.getRandomValues`. Before each run it reserves the next counter value with `update`, which writes with compare-and-set and tries again on a miss, so two calls that run at the same time get different values under the same key. It passes `prefixKey` and `prefixIndex` to `src/audit-cli.ts`, which turns them into the call's prefix. The key is not in the report, the note for the model, or what the mod draws.
 
 `types/index.d.ts` copies the report types from `src/host.ts`. Keep the two in step.
 
