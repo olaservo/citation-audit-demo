@@ -330,6 +330,7 @@ export function checkUrlPolicy(result: CitedToolResult, config: UrlPolicyConfig 
     const { labels, names } = boundKeys(citations.map(({ citation }) => citation));
     for (const [label, url] of links.definitions) if (!labels.has(label)) check('content', url);
     for (const link of links.inline) if (!names.has(link.text)) check('content', link.url);
+    for (const image of links.images) check('content', image.url);
 
     return { messages, info: { urlsChecked: checked } };
 }

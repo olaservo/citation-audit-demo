@@ -122,7 +122,7 @@ The main differences and their reasons are in [docs/sep-divergences.md](docs/sep
 - `mcp:annotations.lastModified` carries CKAN's date for the data's last update, with no time. The SEP's JSON-LD context types it `xsd:dateTime`.
 - `@context` is ignored. Every citation is read in the default MCP format.
 - Mutator ordering, `failOpen`, and hook narrowing in `src/invoker.ts`, and the timeout in `src/interceptor-server.ts`, are implemented but never triggered by the demo.
-- `src/markdown-links.ts` is a small scanner, not a CommonMark parser.
+- `src/markdown-links.ts` parses the text as CommonMark, with no GFM extensions: a bare URL or raw HTML link is not checked. It also counts a `[c1]` marker that has no definition, which CommonMark treats as literal text, so the binding check can warn about it.
 
 ## Open questions
 
