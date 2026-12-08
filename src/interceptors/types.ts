@@ -94,7 +94,9 @@ export const InvokeParamsSchema = z.object({
     payload: z.unknown(),
     config: z.record(z.string(), z.unknown()).optional(),
     timeoutMs: z.number().optional(),
-    context: z.looseObject({ timestamp: z.string() }).optional()
+    // SEP-2624 types `timestamp` as required. The server does not read it, and
+    // accepts an invocation without it, as goose's prototype sends.
+    context: z.looseObject({ timestamp: z.string().optional() }).optional()
 });
 
 export const ValidationResultSchema = z.looseObject({

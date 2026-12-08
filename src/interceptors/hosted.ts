@@ -20,6 +20,7 @@ import {
     type SourceLookup
 } from './citation-checks.ts';
 import type { CitedToolResult } from '../citations/types.ts';
+import { MODES, type AuditMode } from './modes.ts';
 import type { Hook, Interceptor, MutationResult } from './types.ts';
 
 const HOOKS: Hook[] = [{ events: ['tools/call'], phase: 'response' }];
@@ -116,3 +117,14 @@ export const INTERCEPTORS: Hosted[] = [
         }
     }
 ];
+
+// An invoker that sends no overrides, such as goose, runs each interceptor in
+// its declared mode. CITATION_AUDIT_MODE declares the modes that the invoker
+// mode of the same name sets as overrides.
+const declared = process.env.CITATION_AUDIT_MODE as AuditMode | undefined;
+if (declared !== undefined) {
+    if (!(declared in MODES)) throw new Error(`unknown CITATION_AUDIT_MODE "${declared}": expected ${Object.keys(MODES).join(', ')}`);
+    for (const { descriptor } of INTERCEPTORS) {
+        descriptor.mode = MODES[declared][descriptor.name]?.mode ?? descriptor.mode;
+    }
+}

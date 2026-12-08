@@ -110,6 +110,28 @@ The gateway passes the citations on only to a client that declares support, so i
 
 ![Claude Code in strip mode: the statistics call with its audited citations under it, the model's answer, and the band above the prompt. Two citations passed, three were stripped, and one is flagged.](docs/screenshots/strip.png)
 
+## In goose
+
+Ukjae Jeong's prototype of SEP-2624 in goose ([branch](https://github.com/jeongukjae/aaif-goose/tree/interceptors), discussed in [aaif-goose/goose#14119](https://github.com/aaif-goose/goose/issues/14119)) makes goose the host. Goose discovers the Interceptor Server as an extension, hides its tools, and runs the chain on every tool result. It sends no overrides or config, so each interceptor runs in its declared mode. `CITATION_AUDIT_MODE` declares the modes that `audit`, `strip`, or `block` set as overrides in the other hosts. Goose does not declare the citations extension, so `PORTAL_CITE_UNDECLARED=1` makes the portal send citations anyway.
+
+Build goose from the branch. It pins rmcp 3.5.1, which reads a result whose only extra field is `_meta.serverInfo`, as the TypeScript SDK sends on `interceptors/list`, as an empty `CallToolResult`. Discovery then fails with "Unexpected response type". rmcp 3.9.0 fixes this, so update the lockfile before building:
+
+```
+git clone --branch interceptors https://github.com/jeongukjae/aaif-goose.git
+cd aaif-goose
+cargo update -p rmcp --precise 3.9.0
+cargo update -p rmcp-macros --precise 3.9.0
+cargo build -p goose-cli
+```
+
+From this folder, with goose's provider configured:
+
+```
+goose run --no-session   --with-extension "portal:PORTAL_CITE_UNDECLARED=1 node --import tsx src/citations/portal-server.ts"   --with-extension "citations:CITATION_AUDIT_MODE=strip node --import tsx src/interceptors/interceptor-server.ts"   --text "Call the portal statistics tool with topic unemployment, then quote the tool's text."
+```
+
+In `strip` mode the model gets the filtered text, with the `c2` and `c4` markers and link definitions removed. In `block` mode goose replaces the result with an error that starts "Tool response blocked by interceptor:" and lists the findings. Goose's providers send the model only the result's `content`, so the citations in `_meta` stay with the host, and goose draws nothing from them.
+
 ## Where the demo differs from the SEPs
 
 The main differences and their reasons are in [docs/sep-divergences.md](docs/sep-divergences.md). The smaller ones:
@@ -120,6 +142,7 @@ The main differences and their reasons are in [docs/sep-divergences.md](docs/sep
 - The gateway and `audit-cli` log each invocation to stderr: the payload, the resolved `mode` and `failOpen` and whether each came from an override or the default, and the outcome. The payload is not redacted, since the demo's data holds no personal details.
 - SEP-2624 shows `lastValidPayload` in its mutation error and does not define it. The demo puts the original payload there, because mutations must be atomic.
 - The result schemas require `interceptor`, `type`, and `phase`, as the SEP-2624 interfaces do. The SEP's example responses omit them.
+- The server accepts an `interceptor/invoke` whose `context` has no `timestamp`, as goose's prototype sends. SEP-2624 types it as required.
 - The demo does not read an interceptor's `compat`, or a validation result's `suggestions` or `signature`.
 - The filter's own run of the three checks uses their default severities.
 - `mcp:annotations.lastModified` carries CKAN's date for the data's last update, with no time. The SEP's JSON-LD context types it `xsd:dateTime`.
