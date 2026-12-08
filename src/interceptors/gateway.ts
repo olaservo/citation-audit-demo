@@ -6,7 +6,7 @@ import { McpServer, ProtocolError, type CallToolResult } from '@modelcontextprot
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 
 import { citationsCapability } from '../citations/client-capabilities.ts';
-import { callAndAudit, MODES, report, startHost, type AuditMode, type Host } from './host.ts';
+import { callAndAudit, invocationLog, MODES, report, startHost, type AuditMode, type Host } from './host.ts';
 import { withCitations } from '../citations/types.ts';
 
 const mode = (process.env.GATEWAY_MODE ?? 'strip') as AuditMode;
@@ -31,6 +31,7 @@ function buildServer(): McpServer {
         const count = (status: string) => citations.filter(citation => citation.status === status).length;
         console.error(`[gateway] ${name} ${mode} ${outcome}: ${count('passed')} passed, ${count('stripped')} stripped, ${count('flagged')} flagged`);
         for (const finding of findings) console.error(`[gateway]   ${finding.severity} ${finding.interceptor} ${finding.path ?? ''} ${finding.message}`);
+        for (const line of invocationLog(audit)) console.error(`[gateway]   ${line}`);
 
         if (!audit.delivered) throw new ProtocolError(audit.error!.code, audit.error!.message, audit.error!.data);
 

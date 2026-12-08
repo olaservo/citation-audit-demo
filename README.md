@@ -116,7 +116,8 @@ The main differences and their reasons are in [docs/sep-divergences.md](docs/sep
 
 - `citation-url-policy` and `citation-license` are deployment policies. SEP-3094 restricts only what a client fetches automatically, and does not mention licenses. `license` is a schema.org property outside the SEP's subset, read here as a string.
 - `citation-url-policy` does not resolve DNS names.
-- A timed-out interceptor returns `-32000` on time, but its check keeps running. SEP-2624 requires cancelling it.
+- An interceptor invoked with `timeoutMs` runs on a worker thread, and the server terminates the worker when the time runs out. The server keeps spare workers loaded, so only its first timed call waits for one to load. The invoker sets no timer of its own, since SEP-2624 gives `timeoutMs` to the Interceptor Server.
+- The gateway and `audit-cli` log each invocation to stderr: the payload, the resolved `mode` and `failOpen` and whether each came from an override or the default, and the outcome. The payload is not redacted, since the demo's data holds no personal details.
 - SEP-2624 shows `lastValidPayload` in its mutation error and does not define it. The demo puts the original payload there, because mutations must be atomic.
 - The result schemas require `interceptor`, `type`, and `phase`, as the SEP-2624 interfaces do. The SEP's example responses omit them.
 - The demo does not read an interceptor's `compat`, or a validation result's `suggestions` or `signature`.

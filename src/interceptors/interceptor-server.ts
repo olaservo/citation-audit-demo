@@ -1,28 +1,14 @@
 // Interceptor Server (SEP-2624): hosts four citation validators and one
 // mutator, and nothing else. Serves `interceptors/list` and
 // `interceptor/invoke` over stdio.
-import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 import { McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 
-import {
-    BindingConfigSchema,
-    checkBinding,
-    checkLicense,
-    checkQuotes,
-    checkUrlPolicy,
-    LicenseConfigSchema,
-    QuoteCheckConfigSchema,
-    stripBadCitations,
-    UrlPolicyConfigSchema,
-    type CheckOutput,
-    type SourceLookup
-} from './citation-checks.ts';
 import type { CitedToolResult } from '../citations/types.ts';
+import { INTERCEPTORS, type Config, type Hosted } from './hosted.ts';
 import {
     hookMatches,
     INTERCEPTORS_EXTENSION,
@@ -37,36 +23,13 @@ import {
     type ValidationResult
 } from './types.ts';
 
-const HOOKS: Hook[] = [{ events: ['tools/call'], phase: 'response' }];
 const HOOK_PHASES = ['request', 'response'] as const;
-
-// Snapshots of cited sources, keyed by URL in corpus/index.json. A deployed
-// auditor would fetch sources under the SEP-3094 dereferencing rules.
-const corpusDir = process.env.CITATION_CORPUS ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'corpus');
-
-const lookupSource: SourceLookup = async url => {
-    const index = JSON.parse(await readFile(join(corpusDir, 'index.json'), 'utf8')) as Record<string, string>;
-    const file = index[url];
-    return file ? readFile(join(corpusDir, file), 'utf8') : undefined;
-};
-
-type Config = Record<string, unknown>;
-type Check = (result: CitedToolResult, config: Config) => CheckOutput | Promise<CheckOutput>;
-type Mutate = (result: CitedToolResult, config: Config) => Promise<Pick<MutationResult, 'modified' | 'payload' | 'info'>>;
 
 // SEP-2624: configuration and payloads MUST be validated before processing.
 const PayloadSchema = z.looseObject({
     content: z.array(z.looseObject({ type: z.string() })).optional(),
     _meta: z.record(z.string(), z.unknown()).optional()
 });
-
-/** An interceptor this server hosts. `config` validates the config an invoker sends. */
-interface Hosted {
-    descriptor: Omit<Interceptor, 'configSchema'>;
-    config: z.ZodType<Config>;
-    check?: Check;
-    mutate?: Mutate;
-}
 
 /** The descriptor as advertised, with a `configSchema` generated from `config`. */
 function descriptorOf({ descriptor, config }: Hosted): Interceptor {
@@ -75,100 +38,78 @@ function descriptorOf({ descriptor, config }: Hosted): Interceptor {
     return { ...descriptor, configSchema: configSchema as Interceptor['configSchema'] };
 }
 
-const INTERCEPTORS: Hosted[] = [
-    {
-        descriptor: {
-            name: 'citation-binding',
-            version: '0.1.0',
-            description: 'Checks that the citations in a tool result\'s `_meta` line up with markers in its text or with the values their pointers name',
-            type: 'validation',
-            hooks: HOOKS,
-            mode: 'audit'
-        },
-        config: BindingConfigSchema,
-        check: checkBinding
-    },
-    {
-        descriptor: {
-            name: 'citation-url-policy',
-            version: '0.1.0',
-            description: 'Rejects citation URLs outside the scheme allow-list or pointing at private, loopback, or link-local addresses',
-            type: 'validation',
-            hooks: HOOKS,
-            mode: 'audit'
-        },
-        config: UrlPolicyConfigSchema,
-        check: checkUrlPolicy
-    },
-    {
-        descriptor: {
-            name: 'citation-quote-check',
-            version: '0.1.0',
-            description: "Checks that each citation's quoted `text` appears in a snapshot of the cited source",
-            type: 'validation',
-            hooks: HOOKS,
-            mode: 'audit',
-            // The corpus lookup can fail. An unreadable corpus should not block tool results.
-            failOpen: true
-        },
-        config: QuoteCheckConfigSchema,
-        check: (result, config) => checkQuotes(result, lookupSource, config)
-    },
-    {
-        descriptor: {
-            name: 'citation-license',
-            version: '0.1.0',
-            description: 'Checks that each citation carries a `license`, and names a publisher or author when the license requires attribution',
-            type: 'validation',
-            hooks: HOOKS,
-            mode: 'audit'
-        },
-        config: LicenseConfigSchema,
-        check: checkLicense
-    },
-    {
-        descriptor: {
-            name: 'citation-filter',
-            version: '0.1.0',
-            description:
-                'Removes citations that fail the binding, URL policy, or quote checks at severity "error", with their markers and link definitions',
-            type: 'mutation',
-            hooks: HOOKS,
-            mode: 'audit',
-            // In the recommended range for security sanitization.
-            priorityHint: -10000
-        },
-        // The filter runs the URL policy check, so it takes that check's config.
-        config: UrlPolicyConfigSchema,
-        mutate: async (result, config) => {
-            const { result: payload, stripped } = await stripBadCitations(result, lookupSource, config);
-            return { modified: stripped.length > 0, payload, info: { stripped } };
-        }
-    }
-];
-
 const SEVERITY_RANK: Record<Severity, number> = { info: 0, warn: 1, error: 2 };
+
+type Output<T> = { output: T } | { error: string };
+
+const WORKER = new URL('./interceptor-worker.ts', import.meta.url);
+// Enough for the four validators to run at once without waiting for a worker to load.
+const SPARE_WORKERS = 4;
+const spares: Promise<Worker>[] = [];
+
+/** A worker that has loaded the interceptors and waits for one job. */
+function startWorker(): Promise<Worker> {
+    // Node strips the types itself, which starts faster than the tsx loader.
+    const worker = new Worker(WORKER, { execArgv: [] });
+    // Idle workers do not keep the server running once its client has gone.
+    worker.unref();
+    const ready = new Promise<Worker>((resolve, reject) => {
+        worker.once('message', () => resolve(worker));
+        worker.once('error', reject);
+    });
+    // A spare that fails to load fails the invocation that takes it.
+    ready.catch(() => {});
+    return ready;
+}
+
+function takeWorker(): Promise<Worker> {
+    while (spares.length < SPARE_WORKERS) spares.push(startWorker());
+    const worker = spares.shift()!;
+    spares.push(startWorker());
+    return worker;
+}
+
+/**
+ * Runs the interceptor on a loaded worker thread and terminates the worker if
+ * it runs past `timeoutMs`, so a synchronous check is cancelled too.
+ */
+async function runInWorker<T>(name: string, payload: CitedToolResult, config: Config, timeoutMs: number, expired: () => Error): Promise<T> {
+    const worker = await takeWorker();
+    return new Promise((resolve, reject) => {
+        const settle = (finish: () => void) => {
+            clearTimeout(timer);
+            void worker.terminate();
+            finish();
+        };
+        worker.on('message', (message: Output<T>) =>
+            settle(() => ('error' in message ? reject(new Error(message.error)) : resolve(message.output)))
+        );
+        worker.once('error', error => settle(() => reject(error)));
+        worker.once('exit', code => settle(() => reject(new Error(`interceptor worker exited with code ${code}`))));
+        const timer = setTimeout(() => settle(() => reject(expired())), timeoutMs);
+        worker.postMessage({ name, payload, config });
+    });
+}
 
 /**
  * Runs one interceptor and turns what it throws into the SEP's errors. With
- * `timeoutMs` the race answers on time, but the run is not cancelled.
- * SEP-2624 requires cancelling it.
+ * `timeoutMs` it runs on a worker thread and is cancelled when the time runs
+ * out. Without it, it runs here.
  */
-async function withDeadline<T>({ name, phase, timeoutMs }: z.infer<typeof InvokeParamsSchema>, run: () => T | Promise<T>): Promise<T> {
-    let timer: NodeJS.Timeout | undefined;
+async function runHosted<T>(
+    { name, phase, timeoutMs }: z.infer<typeof InvokeParamsSchema>,
+    payload: CitedToolResult,
+    config: Config,
+    run: () => T | Promise<T>
+): Promise<T> {
     try {
-        const running = Promise.resolve().then(run);
-        if (timeoutMs === undefined) return await running;
-        const expired = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new ProtocolError(-32000, 'Interceptor execution timeout', { interceptor: name, timeoutMs, phase })), timeoutMs);
-        });
-        return await Promise.race([running, expired]);
+        if (timeoutMs === undefined) return await run();
+        const expired = () => new ProtocolError(-32000, 'Interceptor execution timeout', { interceptor: name, timeoutMs, phase });
+        return await runInWorker<T>(name, payload, config, timeoutMs, expired);
     } catch (error) {
         if (error instanceof ProtocolError) throw error;
         const reason = error instanceof Error ? error.message : String(error);
         throw new ProtocolError(-32603, 'Interceptor execution failed', { interceptor: name, reason });
-    } finally {
-        clearTimeout(timer);
     }
 }
 
@@ -217,11 +158,11 @@ function buildServer(): McpServer {
             const common = { interceptor: params.name, phase: params.phase };
 
             if (entry.mutate) {
-                const mutation = await withDeadline(params, () => entry.mutate!(payload, config));
+                const mutation = await runHosted(params, payload, config, () => entry.mutate!(payload, config));
                 return { ...common, type: 'mutation', durationMs: Math.round(performance.now() - started), ...mutation };
             }
 
-            const { messages, info } = await withDeadline(params, () => entry.check!(payload, config));
+            const { messages, info } = await runHosted(params, payload, config, () => entry.check!(payload, config));
             const worst = messages.reduce<Severity | undefined>(
                 (top, message) => (top === undefined || SEVERITY_RANK[message.severity] > SEVERITY_RANK[top] ? message.severity : top),
                 undefined

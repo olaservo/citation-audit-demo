@@ -16,8 +16,10 @@ import {
     runMutators,
     runValidators,
     validationError,
+    type MutationOutcome,
     type MutationSummary,
     type Selected,
+    type ValidationOutcome,
     type ValidationSummary
 } from './invoker.ts';
 import { CITATIONS_EXTENSION, type CitedToolResult } from '../citations/types.ts';
@@ -114,6 +116,34 @@ export async function callAndAudit(
     if (mutation.failedInterceptor) return { result, validation, mutation, error: mutationError(mutation) };
 
     return { result, validation, mutation, delivered: mutation.payload as CitedToolResult };
+}
+
+/**
+ * One line per interceptor invocation, as SEP-2624 asks implementations to log:
+ * the resolved `mode` and `failOpen` with where each came from, and the
+ * outcome. The first line is the payload. The demo's data holds no personal
+ * details, so nothing is redacted.
+ */
+export function invocationLog(audit: Audit): string[] {
+    const policy = (outcome: ValidationOutcome | MutationOutcome) =>
+        `mode=${outcome.mode} (${outcome.modeSource}) failOpen=${outcome.failOpen} (${outcome.failOpenSource})`;
+    const validations = audit.validation.outcomes.map(outcome => {
+        const verdict = outcome.failure
+            ? `failed: ${outcome.failure}`
+            : `${outcome.result!.valid ? 'valid' : 'invalid'}${outcome.result!.severity ? ` ${outcome.result!.severity}` : ''}`;
+        return `validation ${outcome.interceptor} ${policy(outcome)}: ${verdict}${outcome.blocks ? ', blocks' : ''}`;
+    });
+    const mutations = (audit.mutation?.outcomes ?? []).map(outcome => {
+        const verdict = outcome.failure
+            ? `failed: ${outcome.failure}`
+            : !outcome.result!.modified
+              ? 'unchanged'
+              : outcome.applied
+                ? 'modified, applied'
+                : 'modified, shadow';
+        return `mutation ${outcome.interceptor} ${policy(outcome)} priority=${outcome.priority}: ${verdict}`;
+    });
+    return [`payload ${JSON.stringify(audit.result)}`, ...validations, ...mutations];
 }
 
 export interface Finding {
