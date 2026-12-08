@@ -7,8 +7,17 @@ import { isIP } from 'node:net';
 
 import { z } from 'zod';
 
-import { normalizeLabel, parseLinks, unlink, type ParsedLinks } from './markdown-links.ts';
-import { CITATIONS_PATH, citationsOf, mapText, SeveritySchema, textOf, withCitations, type Citation, type CitedToolResult, type ValidationMessage } from './types.ts';
+import { normalizeLabel, parseLinks, unlink, type ParsedLinks } from '../citations/markdown-links.ts';
+import {
+    CITATIONS_PATH,
+    citationsOf,
+    mapText,
+    textOf,
+    withCitations,
+    type Citation,
+    type CitedToolResult
+} from '../citations/types.ts';
+import { SeveritySchema, type ValidationMessage } from './types.ts';
 
 export interface CheckOutput {
     messages: ValidationMessage[];

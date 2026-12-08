@@ -23,7 +23,7 @@ export type CitationRow = {
   reasons: string[]
 }
 
-/** What `src/audit-cli.ts` prints for one tool call. */
+/** What `src/interceptors/audit-cli.ts` prints for one tool call. */
 export type AuditReport = {
   mode: AuditMode
   outcome: 'delivered' | 'blocked'

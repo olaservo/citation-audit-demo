@@ -5,9 +5,9 @@
 import { McpServer, ProtocolError, type CallToolResult } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 
-import { citationsCapability } from './client-capabilities.ts';
+import { citationsCapability } from '../citations/client-capabilities.ts';
 import { callAndAudit, MODES, report, startHost, type AuditMode, type Host } from './host.ts';
-import { withCitations } from './types.ts';
+import { withCitations } from '../citations/types.ts';
 
 const mode = (process.env.GATEWAY_MODE ?? 'strip') as AuditMode;
 if (!(mode in MODES)) throw new Error(`unknown GATEWAY_MODE "${mode}": expected ${Object.keys(MODES).join(', ')}`);

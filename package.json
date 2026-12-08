@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "demo": "tsx src/demo.ts",
+    "demo": "tsx src/interceptors/demo.ts",
     "test": "tsx --test test/*.test.ts",
     "test:mod": "claude plugin test mods/citation-audit",
     "probe": "tsx probe/run.ts",

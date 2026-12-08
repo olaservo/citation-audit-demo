@@ -35,7 +35,7 @@ const ABOVE_PROMPT = { hasSurvey: false, isCollapsed: false, isWorking: false, m
 /** The engine stamps a run's origin and presentation; a test names the rest. */
 const command = (args: string) => ({ command: 'citation-audit', args }) as CommandRunInput
 
-/** Stands in for the engine and for src/audit-cli.ts, which prints `report`. */
+/** Stands in for the engine and for src/interceptors/audit-cli.ts, which prints `report`. */
 function session(on: On, report: AuditReport, exitCode = 0) {
   const runs: { argv: readonly string[]; cwd?: string; stdin?: string }[] = []
   on('ui.status', () => ({ value: undefined }))
@@ -52,7 +52,7 @@ test('a statistics call is answered with the audited content and a note for the 
   const runs = session(on, STRIPPED)
   const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment' })
 
-  expect(runs[0]?.argv.slice(-2)).toEqual(['src/audit-cli.ts', 'audit'])
+  expect(runs[0]?.argv.slice(-2)).toEqual(['src/interceptors/audit-cli.ts', 'audit'])
   expect(runs[0]?.cwd).toBe('/work/citation-audit-demo')
   expect(JSON.parse(runs[0]?.stdin ?? '{}')).toEqual({ name: 'statistics', arguments: { topic: 'unemployment' } })
   expect(ran.result).toEqual(STRIPPED.content)

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkBinding, checkLicense, checkQuotes, checkUrlPolicy, listCitations, stripBadCitations } from '../src/citation-checks.ts';
-import { report } from '../src/host.ts';
-import { messagesOf } from '../src/invoker.ts';
-import { parseLinks, unlink } from '../src/markdown-links.ts';
-import { CITATIONS_META_KEY, CITATIONS_PATH, citationsOf } from '../src/types.ts';
+import { checkBinding, checkLicense, checkQuotes, checkUrlPolicy, listCitations, stripBadCitations } from '../src/interceptors/citation-checks.ts';
+import { report } from '../src/interceptors/host.ts';
+import { messagesOf } from '../src/interceptors/invoker.ts';
+import { parseLinks, unlink } from '../src/citations/markdown-links.ts';
+import { CITATIONS_META_KEY, CITATIONS_PATH, citationsOf } from '../src/citations/types.ts';
 
 const URL_A = 'https://example.com/a';
 const text = (value: string) => [{ type: 'text', text: value }];

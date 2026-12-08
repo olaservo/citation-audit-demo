@@ -2,7 +2,7 @@
 // AuditReport as JSON. The Claude Code mod in mods/citation-audit runs this
 // for each `statistics` call.
 //
-//   echo '{"name":"statistics","arguments":{"topic":"unemployment"}}' | tsx src/audit-cli.ts strip
+//   echo '{"name":"statistics","arguments":{"topic":"unemployment"}}' | tsx src/interceptors/audit-cli.ts strip
 import { text } from 'node:stream/consumers';
 
 import { callAndAudit, closeHost, MODES, report, startHost, type AuditMode } from './host.ts';

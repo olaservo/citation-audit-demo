@@ -2,7 +2,7 @@
   "mcpServers": {
     "portal": {
       "command": "node",
-      "args": ["--import", "tsx", "src/portal-server.ts"]
+      "args": ["--import", "tsx", "src/citations/portal-server.ts"]
     }
   }
 }

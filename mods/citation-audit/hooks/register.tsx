@@ -151,16 +151,16 @@ async function openUrl($: EngineInterface, url: string): Promise<void> {
   if (ran.exitCode !== 0) $.ui.toast(`Could not open ${url}`)
 }
 
-/** Where the citations sit in a tool result. Matches CITATIONS_PATH in src/types.ts. */
+/** Where the citations sit in a tool result. Matches CITATIONS_PATH in src/citations/types.ts. */
 const CITATIONS_PATH = '_meta["io.github.olaservo/citations"]'
 
 /**
- * Runs the host in src/audit-cli.ts: it calls the tool itself, as a client
+ * Runs the host in src/interceptors/audit-cli.ts: it calls the tool itself, as a client
  * that declares citations, and runs the interceptors over the result. Claude
  * Code's own MCP client hands a mod the result's `content` and not its `_meta`.
  */
 async function runAudit($: EngineInterface, dir: string, current: AuditMode, args: Record<string, unknown>): Promise<AuditReport> {
-  const ran = await $.process.run(['node', '--import', 'tsx', 'src/audit-cli.ts', current], {
+  const ran = await $.process.run(['node', '--import', 'tsx', 'src/interceptors/audit-cli.ts', current], {
     cwd: dir,
     stdin: JSON.stringify({ name: 'statistics', arguments: args }),
     timeoutMs: 60_000,

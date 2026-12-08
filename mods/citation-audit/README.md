@@ -46,9 +46,9 @@ The same answer in `block` mode:
 
 ## How it works
 
-A mod cannot read a result's `_meta` and cannot call an interceptor. So for each `statistics` call the mod runs `src/audit-cli.ts`, which calls the tool itself, runs the interceptors, and prints a report. The portal server in `.mcp.json` only lists the tool for the model. Each call starts three Node processes.
+A mod cannot read a result's `_meta` and cannot call an interceptor. So for each `statistics` call the mod runs `src/interceptors/audit-cli.ts`, which calls the tool itself, runs the interceptors, and prints a report. The portal server in `.mcp.json` only lists the tool for the model. Each call starts three Node processes.
 
-`types/index.d.ts` copies the report types from `src/host.ts`. Keep the two in step.
+`types/index.d.ts` copies the report types from `src/interceptors/host.ts`. Keep the two in step.
 
 ## What Claude Code passes on
 

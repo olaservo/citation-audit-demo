@@ -22,6 +22,7 @@ import {
     type CheckOutput,
     type SourceLookup
 } from './citation-checks.ts';
+import type { CitedToolResult } from '../citations/types.ts';
 import {
     hookMatches,
     INTERCEPTORS_EXTENSION,
@@ -29,7 +30,6 @@ import {
     InvokeResultSchema,
     ListInterceptorsParamsSchema,
     ListInterceptorsResultSchema,
-    type CitedToolResult,
     type Hook,
     type Interceptor,
     type MutationResult,
@@ -42,7 +42,7 @@ const HOOK_PHASES = ['request', 'response'] as const;
 
 // Snapshots of cited sources, keyed by URL in corpus/index.json. A deployed
 // auditor would fetch sources under the SEP-3094 dereferencing rules.
-const corpusDir = process.env.CITATION_CORPUS ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'corpus');
+const corpusDir = process.env.CITATION_CORPUS ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'corpus');
 
 const lookupSource: SourceLookup = async url => {
     const index = JSON.parse(await readFile(join(corpusDir, 'index.json'), 'utf8')) as Record<string, string>;

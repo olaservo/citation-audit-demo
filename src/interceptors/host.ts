@@ -20,14 +20,8 @@ import {
     type Selected,
     type ValidationSummary
 } from './invoker.ts';
-import {
-    CITATIONS_EXTENSION,
-    INTERCEPTORS_EXTENSION,
-    type CitedToolResult,
-    type Interceptor,
-    type InterceptorOverrides,
-    type Severity
-} from './types.ts';
+import { CITATIONS_EXTENSION, type CitedToolResult } from '../citations/types.ts';
+import { INTERCEPTORS_EXTENSION, type Interceptor, type InterceptorOverrides, type Severity } from './types.ts';
 
 export type AuditMode = 'audit' | 'strip' | 'block';
 
@@ -72,7 +66,7 @@ export async function connect(script: string, capabilities: Record<string, unkno
 
 /** `citations`: the citations capability to declare. The default says this client renders citations. */
 export async function startHost(citations: Record<string, unknown> = { render: {} }): Promise<Host> {
-    const portal = await connect('./portal-server.ts', { extensions: { [CITATIONS_EXTENSION]: citations } });
+    const portal = await connect('../citations/portal-server.ts', { extensions: { [CITATIONS_EXTENSION]: citations } });
     const interceptorServer = await connect('./interceptor-server.ts');
     if (!interceptorServer.getServerCapabilities()?.extensions?.[INTERCEPTORS_EXTENSION]) {
         throw new Error(`the Interceptor Server does not declare ${INTERCEPTORS_EXTENSION}`);

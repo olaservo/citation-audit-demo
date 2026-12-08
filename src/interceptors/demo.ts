@@ -3,7 +3,8 @@
 import type { Stripped } from './citation-checks.ts';
 import { callAndAudit, closeHost, connect, MODES, startHost } from './host.ts';
 import type { MutationSummary, ValidationSummary } from './invoker.ts';
-import { CITATIONS_PATH, citationsOf, INTERCEPTORS_EXTENSION, type Citation, type CitedToolResult, type InterceptorOverrides } from './types.ts';
+import { CITATIONS_PATH, citationsOf, type Citation, type CitedToolResult } from '../citations/types.ts';
+import { INTERCEPTORS_EXTENSION, type InterceptorOverrides } from './types.ts';
 
 /** The resolved mode and failOpen, marking values set by an invoker override. */
 function policyOf(outcome: { mode: string; modeSource: string; failOpen: boolean; failOpenSource: string }): string {
@@ -118,7 +119,7 @@ for (const [policy, env] of [
     ['SEP-3094 default', undefined],
     ['PORTAL_REQUIRE_RENDER=1', { PORTAL_REQUIRE_RENDER: '1' }]
 ] as const) {
-    const plain = await connect('./portal-server.ts', {}, env);
+    const plain = await connect('../citations/portal-server.ts', {}, env);
     const result = (await plain.callTool({ name: 'statistics', arguments: { topic: 'population' } })) as CitedToolResult & { isError?: boolean };
     const outcome = result.isError ? 'a tool error' : `the text and ${countOf(result)}`;
     console.log(`${policy}: tools/call statistics(population) returned ${outcome}`);

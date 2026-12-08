@@ -53,7 +53,7 @@ interface Dataset {
 }
 
 const DATASETS = ['datasets.json', 'fictional-datasets.json'].flatMap(
-    file => JSON.parse(readFileSync(new URL(`../corpus/${file}`, import.meta.url), 'utf8')) as Dataset[]
+    file => JSON.parse(readFileSync(new URL(`../../corpus/${file}`, import.meta.url), 'utf8')) as Dataset[]
 );
 
 /** The citation for a catalogue dataset: its title, license, and publishing organization. */

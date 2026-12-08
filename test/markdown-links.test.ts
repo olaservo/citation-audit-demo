@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { normalizeLabel, parseLinks, unlink } from '../src/markdown-links.ts';
+import { normalizeLabel, parseLinks, unlink } from '../src/citations/markdown-links.ts';
 
 const URL_A = 'https://example.com/a';
 const EVIL = 'https://evil.example/x';

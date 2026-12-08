@@ -23,7 +23,7 @@ SEP-3094 puts citations in a new top-level field on the tool result. The demo pu
 
 The MCP specification does not say whether a host should show `_meta` to the model. The demo's host does not.
 
-[docs/sep-divergences.md](docs/sep-divergences.md) gives each difference from the SEPs and its reason. The checks reach the text and the citations only through the helpers in `src/types.ts`.
+[docs/sep-divergences.md](docs/sep-divergences.md) gives each difference from the SEPs and its reason. The checks reach the text and the citations only through the helpers in `src/citations/types.ts`.
 
 ## The data
 
@@ -50,7 +50,9 @@ npm test
 
 ## How it works
 
-`src/host.ts` is the invoker. It calls the `statistics` tool on `src/portal-server.ts`, then runs the interceptors served by `src/interceptor-server.ts`. The checks themselves are plain functions in `src/citation-checks.ts`.
+The code is in two parts. `src/citations/` is the citation payload: the portal server, the citation types and `_meta` helpers, how a client declares support, and the markdown link parser. It does not use interceptors. `src/interceptors/` audits that payload with SEP-2624 interceptors and imports from `src/citations/`.
+
+`src/interceptors/host.ts` is the invoker. It calls the `statistics` tool on `src/citations/portal-server.ts`, then runs the interceptors served by `src/interceptors/interceptor-server.ts`. The checks themselves are plain functions in `src/interceptors/citation-checks.ts`.
 
 ```mermaid
 sequenceDiagram
@@ -88,13 +90,13 @@ The filter never removes a citation for a license error, because that would also
 4. The same call with three validators also promoted to `active`. The result is blocked with `-32602`.
 5. `inflation`: no citations, delivered with a warning.
 6. A client that declares no citation support gets the text and no citations in `_meta`. With `PORTAL_REQUIRE_RENDER=1` the portal refuses it with a tool error.
-7. That client calls through `src/gateway.ts`, which runs the audit for it. `strip` mode returns the stripped text and `block` mode returns `-32602`.
+7. That client calls through `src/interceptors/gateway.ts`, which runs the audit for it. `strip` mode returns the stripped text and `block` mode returns `-32602`.
 
 Each citation ends the audit `passed`, `flagged` (an error, not removed), or `stripped`. Only an `error` finding flags, strips, or blocks. A passed citation that quotes its source is shown as `verified` or, when the auditor has no copy of the source, `unverified`.
 
 ## Through a gateway
 
-`src/gateway.ts` is an MCP server that runs the host for every `tools/call`, so any MCP client gets audited text with no mod. `GATEWAY_MODE` is `audit`, `strip` (default), or `block`. Findings go to stderr.
+`src/interceptors/gateway.ts` is an MCP server that runs the host for every `tools/call`, so any MCP client gets audited text with no mod. `GATEWAY_MODE` is `audit`, `strip` (default), or `block`. Findings go to stderr.
 
 ```
 claude --mcp-config gateway.mcp.json --strict-mcp-config
@@ -121,8 +123,8 @@ The main differences and their reasons are in [docs/sep-divergences.md](docs/sep
 - The filter's own run of the three checks uses their default severities.
 - `mcp:annotations.lastModified` carries CKAN's date for the data's last update, with no time. The SEP's JSON-LD context types it `xsd:dateTime`.
 - `@context` is ignored. Every citation is read in the default MCP format.
-- Mutator ordering, `failOpen`, and hook narrowing in `src/invoker.ts`, and the timeout in `src/interceptor-server.ts`, are implemented but never triggered by the demo.
-- `src/markdown-links.ts` parses the text as CommonMark, with no GFM extensions: a bare URL or raw HTML link is not checked. It also counts a `[c1]` marker that has no definition, which CommonMark treats as literal text, so the binding check can warn about it.
+- Mutator ordering, `failOpen`, and hook narrowing in `src/interceptors/invoker.ts`, and the timeout in `src/interceptors/interceptor-server.ts`, are implemented but never triggered by the demo.
+- `src/citations/markdown-links.ts` parses the text as CommonMark, with no GFM extensions: a bare URL or raw HTML link is not checked. It also counts a `[c1]` marker that has no definition, which CommonMark treats as literal text, so the binding check can warn about it.
 
 ## Open questions
 
