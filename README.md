@@ -132,6 +132,42 @@ goose run --no-session   --with-extension "portal:PORTAL_CITE_UNDECLARED=1 node 
 
 In `strip` mode the model gets the filtered text, with the `c2` and `c4` markers and link definitions removed. In `block` mode goose replaces the result with an error that starts "Tool response blocked by interceptor:" and lists the findings. Goose's providers send the model only the result's `content`, so the citations in `_meta` stay with the host, and goose draws nothing from them.
 
+## In fast-agent
+
+`fast-agent/` makes [fast-agent](https://github.com/evalstate/fast-agent) the host, in its live TUI (`--live`) or the classic one. Run in the live TUI on Windows 11 with 0.10.82. The tests in `fast-agent/tests` also pass on its main at 0dd10d9c.
+
+- An agent card hook (`after_tool_call`) runs the interceptors on each `statistics` result before the model sees it. fast-agent keeps a result's `_meta`, so the hook audits the result the model would have got, with no second call to the tool. In `strip` mode the model gets the filtered text. In `block` mode, or when the audit cannot run, it gets an error.
+- A plugin draws the audited citations under the turn. `/citation-audit` lists the findings, and `/citation-audit audit`, `strip`, or `block` sets the mode for the next call. `CITATION_AUDIT_MODE` sets the mode at start.
+
+The plugin runs the demo's own code, so link it from the clone, after `npm install`. A copy does not work.
+
+```
+ln -s "$PWD/fast-agent" ~/.fast-agent/plugins/citation-audit
+cmd /c mklink /J "%USERPROFILE%\.fast-agent\plugins\citation-audit" "%CD%\fast-agent"
+```
+
+The first line is for macOS and Linux, the second for Windows. Then in `~/.fast-agent/fast-agent.yaml`:
+
+```yaml
+plugins:
+  enabled:
+    - citation-audit
+mcp:
+  servers:
+    portal:
+      command: node
+      args: ["--import", "tsx", "src/citations/portal-server.ts"]
+      cwd: /path/to/citation-audit-demo
+      env:
+        PORTAL_CITE_UNDECLARED: "1"
+```
+
+fast-agent has no setting to declare a client extension, so `PORTAL_CITE_UNDECLARED=1` makes the portal send citations anyway.
+
+```
+fast-agent go --live --card ~/.fast-agent/plugins/citation-audit/citation-audit.md
+```
+
 ## Where the demo differs from the SEPs
 
 The main differences and their reasons are in [docs/sep-divergences.md](docs/sep-divergences.md). The smaller ones:

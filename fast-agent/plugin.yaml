@@ -1,0 +1,13 @@
+schema_version: 2
+name: citation-audit
+version: 0.1.0
+requires_fast_agent: ">=0.10.82"
+description: Audit the citations on tool results with SEP-2624 interceptors, and show them under the turn.
+commands:
+  citation-audit:
+    description: Show the last audit's findings, or set the mode
+    input_hint: "[audit|strip|block]"
+    handler: ./commands.py:citation_audit
+    completer: ./commands.py:complete_mode
+hooks:
+  post_user_turn: ./turn.py:audited_citations

@@ -35,10 +35,14 @@ const CONFIG: Record<string, Record<string, unknown>> = {
     'citation-filter': { allowedSchemes: ['https'] }
 };
 
-export interface Host {
-    portal: Client;
+/** The Interceptor Server and the interceptors it lists. */
+export interface Auditor {
     interceptorServer: Client;
     interceptors: Interceptor[];
+}
+
+export interface Host extends Auditor {
+    portal: Client;
 }
 
 export async function connect(script: string, capabilities: Record<string, unknown> = {}, env?: Record<string, string>): Promise<Client> {
@@ -58,11 +62,16 @@ export async function connect(script: string, capabilities: Record<string, unkno
 /** `citations`: the citations capability to declare. The default says this client renders citations. */
 export async function startHost(citations: Record<string, unknown> = { render: {} }): Promise<Host> {
     const portal = await connect('../citations/portal-server.ts', { extensions: { [CITATIONS_EXTENSION]: citations } });
+    return { portal, ...(await startAuditor()) };
+}
+
+/** The Interceptor Server alone, for a host that calls the tool itself. */
+export async function startAuditor(): Promise<Auditor> {
     const interceptorServer = await connect('./interceptor-server.ts');
     if (!interceptorServer.getServerCapabilities()?.extensions?.[INTERCEPTORS_EXTENSION]) {
         throw new Error(`the Interceptor Server does not declare ${INTERCEPTORS_EXTENSION}`);
     }
-    return { portal, interceptorServer, interceptors: await discover(interceptorServer, 'tools/call') };
+    return { interceptorServer, interceptors: await discover(interceptorServer, 'tools/call') };
 }
 
 export async function closeHost(host: Host): Promise<void> {
@@ -82,21 +91,28 @@ export interface Audit {
     delivered?: CitedToolResult;
 }
 
-/** Receiving order from SEP-2624: validate, then mutate only if validation did not block. */
 export async function callAndAudit(
     host: Host,
     name: string,
     args: Record<string, unknown>,
     overrides: Record<string, InterceptorOverrides> = {}
 ): Promise<Audit> {
-    const selected: Selected[] = host.interceptors.map(interceptor => ({
+    return auditResult(host, (await host.portal.callTool({ name, arguments: args })) as CitedToolResult, overrides);
+}
+
+/** Receiving order from SEP-2624: validate, then mutate only if validation did not block. */
+export async function auditResult(
+    auditor: Auditor,
+    result: CitedToolResult,
+    overrides: Record<string, InterceptorOverrides> = {}
+): Promise<Audit> {
+    const selected: Selected[] = auditor.interceptors.map(interceptor => ({
         interceptor,
-        server: host.interceptorServer,
+        server: auditor.interceptorServer,
         overrides: overrides[interceptor.name],
         config: CONFIG[interceptor.name]
     }));
 
-    const result = (await host.portal.callTool({ name, arguments: args })) as CitedToolResult;
     const context = newContext();
     const validation = await runValidators(selected, 'tools/call', 'response', result, context);
     if (validation.blocked) return { result, validation, error: validationError(validation) };
