@@ -27,9 +27,8 @@ function buildServer(): McpServer {
         const { name, arguments: args = {} } = request.params;
         const audit = await callAndAudit(await upstream(), name, args, MODES[mode]);
 
-        const { outcome, citations, findings } = report(audit, mode);
-        const count = (status: string) => citations.filter(citation => citation.status === status).length;
-        console.error(`[gateway] ${name} ${mode} ${outcome}: ${count('passed')} passed, ${count('stripped')} stripped, ${count('flagged')} flagged`);
+        const { outcome, summary, findings } = report(audit, mode);
+        console.error(`[gateway] ${name} ${mode} ${outcome}: ${summary.map(part => part.text).join(', ')}`);
         for (const finding of findings) console.error(`[gateway]   ${finding.severity} ${finding.interceptor} ${finding.path ?? ''} ${finding.message}`);
         for (const line of invocationLog(audit)) console.error(`[gateway]   ${line}`);
 

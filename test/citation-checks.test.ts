@@ -164,8 +164,9 @@ test('report labels a quote unverified when the quote check failed', () => {
         failure: 'crashed'
     };
     const audit = { result, validation: { outcomes: [outcome], blocked: false }, delivered: result };
-    const rows = report(audit, 'audit').citations;
-    assert.deepEqual(rows.map(row => [row.status, row.quote]), [['passed', 'unverified'], ['passed', undefined]]);
+    const { citations: rows, summary } = report(audit, 'audit');
+    assert.deepEqual(rows.map(row => [row.status, row.quote, row.label]), [['passed', 'unverified', 'unverified'], ['passed', undefined, 'passed']]);
+    assert.deepEqual(summary, [{ tone: 'ok', text: '2 passed (1 unverified)' }]);
 });
 
 test('report lists a malformed citation the filter stripped', async () => {
@@ -191,13 +192,18 @@ test('report lists a malformed citation the filter stripped', async () => {
         },
         delivered: clean
     };
+    const { citations: rows, summary } = report(audit, 'strip');
     assert.deepEqual(
-        report(audit, 'strip').citations.map(row => [row.key, row.status]),
+        rows.map(row => [row.key, row.status, row.reason]),
         [
-            ['Five', 'stripped'],
-            ['#1', 'stripped']
+            ['Five', 'stripped', 'id must be a string'],
+            ['#1', 'stripped', 'citation must be an object']
         ]
     );
+    assert.deepEqual(summary, [
+        { tone: 'ok', text: '0 passed' },
+        { tone: 'error', text: '2 stripped' }
+    ]);
 });
 
 test('binding check reports a result with no citations when configured to', () => {

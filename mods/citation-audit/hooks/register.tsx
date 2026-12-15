@@ -10,6 +10,7 @@ const PANE = 'citation-audit'
 const MODES: readonly AuditMode[] = ['audit', 'strip', 'block']
 const MARK = { passed: '+', stripped: '-', flagged: '!' } as const
 const COLOR = { passed: 'success', stripped: 'error', flagged: 'warning' } as const
+const TONE = { ok: 'success', error: 'error', warning: 'warning' } as const
 
 const mode = atom({ plugin: 'citation-audit', key: 'mode' } as const, null as AuditMode | null)
 const audits = atom({ plugin: 'citation-audit', key: 'audits' } as const, [] as AuditRecord[])
@@ -24,28 +25,8 @@ async function currentMode($: EngineInterface, configured: AuditMode): Promise<A
   return (await read($, mode)) ?? configured
 }
 
-/** Passed every check that ran, with a quote the auditor had no copy of the source to check. */
-function isUnverified(c: CitationRow): boolean {
-  return c.status === 'passed' && c.quote === 'unverified'
-}
-
-/** The word a row starts with: the status, or for a passed citation with a quote, what the quote check found. */
-function rowWord(c: CitationRow): string {
-  return c.status === 'passed' && (c.quote === 'verified' || c.quote === 'unverified') ? c.quote : c.status
-}
-
-/** One part per status present, such as "2 passed (1 unverified)" and "3 flagged". */
-function tally(citations: readonly CitationRow[]): { status: CitationRow['status']; text: string }[] {
-  const of = (status: CitationRow['status']) => citations.filter(c => c.status === status).length
-  const unverified = citations.filter(isUnverified).length
-  return [
-    { status: 'passed' as const, text: `${of('passed')} passed${unverified ? ` (${unverified} unverified)` : ''}` },
-    ...(['stripped', 'flagged'] as const).filter(status => of(status)).map(status => ({ status, text: `${of(status)} ${status}` })),
-  ]
-}
-
-function counts(citations: readonly CitationRow[]): string {
-  return citations.length === 0 ? 'no citations' : tally(citations).map(part => part.text).join(', ')
+function counts(audit: AuditRecord): string {
+  return audit.summary.map(part => part.text).join(', ')
 }
 
 function citationLine(c: CitationRow): string {
@@ -54,29 +35,17 @@ function citationLine(c: CitationRow): string {
     .join('  ')
 }
 
-/** "audit · 2 passed, 3 flagged", each count in its status colour. */
+/** "audit · 2 passed, 3 flagged", each count in its colour. */
 function summary({ Text }: Els, audit: AuditRecord) {
-  const prefix = <Text dimColor>{audit.mode} · </Text>
-  if (audit.outcome === 'blocked') return [prefix, <Text color="error">blocked ({audit.error?.code})</Text>]
-  if (audit.citations.length === 0) return [prefix, <Text color="warning">no citations</Text>]
   return [
-    prefix,
-    ...tally(audit.citations).flatMap((part, i) => [...(i > 0 ? [<Text dimColor>, </Text>] : []), <Text color={COLOR[part.status]}>{part.text}</Text>]),
+    <Text dimColor>{audit.mode} · </Text>,
+    ...audit.summary.flatMap((part, i) => [...(i > 0 ? [<Text dimColor>, </Text>] : []), <Text color={TONE[part.tone]}>{part.text}</Text>]),
   ]
 }
 
 /** The cells `summary` takes. */
 function summaryWidth(audit: AuditRecord): number {
-  return `${audit.mode} · ${audit.outcome === 'blocked' ? `blocked (${audit.error?.code})` : counts(audit.citations)}`.length
-}
-
-/** The first reason without the URL or quote it ends in, after a count of them. */
-function shortReason(reasons: readonly string[]): string {
-  const first = (reasons[0] ?? '')
-    .replace(/: (https?:|file:|")[\s\S]*$/, '')
-    .replace(/ in https?:\S+$/, ' in the source')
-    .replaceAll('`', '')
-  return reasons.length > 1 ? `${reasons.length} checks failed: ${first}` : first
+  return `${audit.mode} · ${counts(audit)}`.length
 }
 
 /**
@@ -100,15 +69,15 @@ function citationRows({ Box, Button, Link, Text }: Els, citations: readonly Cita
   const failedFirst = [...citations].sort((a, b) => Number(a.status === 'passed') - Number(b.status === 'passed'))
   return failedFirst.map((c, i) => {
     const url = c.status === 'passed' ? c.url : undefined
-    const word = rowWord(c)
+    const unverified = c.label === 'unverified'
     // A citation with no id is keyed by its name: show the name once.
     const key = c.key === c.name ? '' : `[${c.key}]`
     const label = [key, c.name].filter(Boolean).join(' ')
     return (
       <Box>
         <Box flexShrink={0}>
-          <Text color={isUnverified(c) ? undefined : COLOR[c.status]}>
-            {isUnverified(c) ? '?' : MARK[c.status]} {word.padEnd(11)}
+          <Text color={unverified ? undefined : COLOR[c.status]}>
+            {unverified ? '?' : MARK[c.status]} {c.label.padEnd(11)}
           </Text>
         </Box>
         {open && url && (
@@ -130,7 +99,7 @@ function citationRows({ Box, Button, Link, Text }: Els, citations: readonly Cita
             </Box>,
             <Text dimColor wrap="truncate-end">
               {' · '}
-              {shortReason(c.reasons)}
+              {c.reason}
             </Text>,
           ]
         )}
@@ -155,14 +124,14 @@ async function openUrl($: EngineInterface, url: string): Promise<void> {
 const CITATIONS_PATH = '_meta["io.github.olaservo/citations"]'
 
 /**
- * Runs the host in src/interceptors/audit-cli.ts: it calls the tool itself, as a client
- * that declares citations, and runs the interceptors over the result. Claude
- * Code's own MCP client hands a mod the result's `content` and not its `_meta`.
+ * Runs src/interceptors/audit-cli.ts with the call: it calls the tool itself, as
+ * a client that declares citations, and runs the interceptors over the result.
+ * Claude Code's own MCP client hands a mod the result's `content` and not its `_meta`.
  */
 async function runAudit($: EngineInterface, dir: string, current: AuditMode, args: Record<string, unknown>): Promise<AuditReport> {
   const ran = await $.process.run(['node', '--import', 'tsx', 'src/interceptors/audit-cli.ts', current], {
     cwd: dir,
-    stdin: JSON.stringify({ name: 'statistics', arguments: args }),
+    stdin: JSON.stringify({ call: { name: 'statistics', arguments: args } }),
     timeoutMs: 60_000,
   })
   if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').pop() || `audit-cli exited ${ran.exitCode}`)
@@ -176,7 +145,7 @@ function contextFor(report: AuditReport): string {
   // A marker with no entry is a finding on `content`, not on a citation.
   const other = report.findings.filter(f => f.severity !== 'info' && !f.path?.startsWith(`${CITATIONS_PATH}[`))
   return [
-    `Citation audit (mode ${report.mode}): ${counts(report.citations)}.`,
+    `Citation audit (mode ${report.mode}): ${counts(report)}.`,
     ...(by('passed').length ? ['Citations that passed every check:', ...by('passed').map(c => `- ${citationLine(c)}`)] : []),
     ...(by('stripped').length
       ? ['Removed from the result because a check failed. Those claims are now uncited, so do not present them as sourced:', ...by('stripped').map(withReasons)]
@@ -226,16 +195,16 @@ export const register: Register = (on, options) => {
       return { deny: `citation-audit: the audit could not run: ${err instanceof Error ? err.message : String(err)}` }
     }
 
-    const { content, ...record } = report
+    const { delivered, ...record } = report
     await update($, audits, list => [...list, { ...record, id, topic: String(args.topic ?? '') }].slice(-50))
     await update($, hidden, () => null)
-    $.ui.status(`${current} · ${report.outcome === 'blocked' ? 'blocked' : counts(report.citations)}`)
+    $.ui.status(`${current} · ${report.outcome === 'blocked' ? 'blocked' : counts(report)}`)
 
-    if (report.outcome === 'blocked' || !content) {
+    if (report.outcome === 'blocked' || !delivered?.content) {
       const { code, message, reasons } = report.error ?? { code: 0, message: 'Blocked', reasons: [] }
       return { deny: [`${message} (${code}). The result was not delivered.`, ...reasons].join('\n') }
     }
-    return { result: content, context: [contextFor(report)] }
+    return { result: delivered.content, context: [contextFor(report)] }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'citation-audit: its hook failed.' }))
 
   // The audited citations, under the tool call's own row.

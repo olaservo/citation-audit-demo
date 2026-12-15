@@ -1,7 +1,7 @@
 // The host: an MCP client of both servers and the invoker in SEP-2624 terms.
 // Calls a tool on the portal server and audits the result's citations on
-// the response phase. Used by the terminal demo, the gateway, and the CLIs
-// that the Claude Code mod and the fast-agent plugin run.
+// the response phase. Used by the terminal demo, the gateway, and audit-cli,
+// which the Claude Code mod and the fast-agent plugin run.
 import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
@@ -163,19 +163,28 @@ export interface CitationRow {
     url?: string;
     /** `flagged`: a check reported an error and the citation was not removed. */
     status: 'passed' | 'stripped' | 'flagged';
+    /** The word a row starts with: the status, or for a passed citation with a quote, what the quote check found. */
+    label: 'passed' | 'verified' | 'unverified' | 'stripped' | 'flagged';
     quote?: QuoteOutcome;
     /** A short name for the citation's `license`, such as "CC BY 4.0". */
     license?: string;
     /** The publisher or author to credit. */
     credit?: string;
     reasons: string[];
+    /** The first reason without the URL or quote it ends in, after a count when there are several. */
+    reason?: string;
 }
+
+/** How a part of the summary is drawn. */
+export type Tone = 'ok' | 'error' | 'warning';
 
 export interface AuditReport {
     mode: AuditMode;
     outcome: 'delivered' | 'blocked';
-    /** The content blocks to deliver. Absent when blocked. */
-    content?: CitedToolResult['content'];
+    /** The counts, such as "2 passed (1 unverified)" and "3 stripped", or "blocked (-32602)". */
+    summary: Array<{ tone: Tone; text: string }>;
+    /** The result to deliver. Absent when blocked. */
+    delivered?: CitedToolResult;
     /** `reasons`: the errors of the validators that blocked. */
     error?: { code: number; message: string; reasons: string[] };
     citations: CitationRow[];
@@ -186,6 +195,27 @@ export interface AuditReport {
 function licenseLabel(license: string): string {
     const cc = /creativecommons\.org\/licenses\/([a-z-]+)\/(\d+\.\d+)/i.exec(license);
     return cc ? `CC ${cc[1]!.toUpperCase()} ${cc[2]}` : license;
+}
+
+function shortReason(reasons: string[]): string | undefined {
+    if (reasons.length === 0) return undefined;
+    const first = reasons[0]!
+        .replace(/: (https?:|file:|")[\s\S]*$/, '')
+        .replace(/ in https?:\S+$/, ' in the source')
+        .replaceAll('`', '');
+    return reasons.length > 1 ? `${reasons.length} checks failed: ${first}` : first;
+}
+
+function summaryOf(audit: Audit, citations: CitationRow[]): AuditReport['summary'] {
+    if (audit.error) return [{ tone: 'error', text: `blocked (${audit.error.code})` }];
+    if (citations.length === 0) return [{ tone: 'warning', text: 'no citations' }];
+    const count = (status: CitationRow['status']) => citations.filter(row => row.status === status).length;
+    const unverified = citations.filter(row => row.label === 'unverified').length;
+    return [
+        { tone: 'ok' as const, text: `${count('passed')} passed${unverified ? ` (${unverified} unverified)` : ''}` },
+        ...(count('stripped') ? [{ tone: 'error' as const, text: `${count('stripped')} stripped` }] : []),
+        ...(count('flagged') ? [{ tone: 'warning' as const, text: `${count('flagged')} flagged` }] : [])
+    ];
 }
 
 /** A flat report of one audit, for a client that renders the citations. */
@@ -204,15 +234,19 @@ export function report(audit: Audit, mode: AuditMode): AuditReport {
             .map(finding => finding.message);
         // A quote the check did not look at is unverified.
         const quote = quotes?.[index] ?? (hasQuote ? 'unverified' : undefined);
+        const status = stripped.has(index) ? 'stripped' : reasons.length > 0 ? 'flagged' : 'passed';
+        const reason = shortReason(reasons);
         return {
             key,
             ...(name && { name }),
             ...(url && { url }),
-            status: stripped.has(index) ? 'stripped' : reasons.length > 0 ? 'flagged' : 'passed',
+            status,
+            label: status === 'passed' && (quote === 'verified' || quote === 'unverified') ? quote : status,
             ...(quote && { quote }),
             ...(license && { license: licenseLabel(license) }),
             ...(credit && { credit }),
-            reasons
+            reasons,
+            ...(reason && { reason })
         };
     });
 
@@ -221,7 +255,8 @@ export function report(audit: Audit, mode: AuditMode): AuditReport {
     return {
         mode,
         outcome: audit.delivered ? 'delivered' : 'blocked',
-        ...(audit.delivered && { content: audit.delivered.content }),
+        summary: summaryOf(audit, citations),
+        ...(audit.delivered && { delivered: audit.delivered }),
         ...(audit.error && {
             error: { code: audit.error.code, message: audit.error.message, reasons: blocking.map(entry => `${entry.interceptor}: ${entry.message}`) }
         }),

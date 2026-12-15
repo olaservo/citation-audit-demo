@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,21 +18,13 @@ if TYPE_CHECKING:
 MARK = {"passed": "+", "stripped": "-", "flagged": "!"}
 
 
-def _short(reasons: list[str]) -> str:
-    """The first reason without the URL or quote it ends in."""
-    first = re.sub(r': (https?:|file:|")[\s\S]*$', "", reasons[0] if reasons else "")
-    first = re.sub(r" in https?:\S+$", " in the source", first).replace("`", "")
-    return f"{len(reasons)} checks failed: {first}" if len(reasons) > 1 else first
-
-
 def _row(c: dict[str, Any]) -> str:
     key, name = c["key"], c.get("name", "")
     label = " ".join(part for part in ("" if key == name else f"[{key}]", name) if part)
     if c["status"] != "passed":
         color = audits.COLOR[c["status"]]
-        return f"  [{color}]{MARK[c['status']]} {c['status']:<11}[/]{escape(label)} [dim]· {escape(_short(c['reasons']))}[/]"
-    quote = c.get("quote")
-    word = quote if quote in ("verified", "unverified") else "passed"
+        return f"  [{color}]{MARK[c['status']]} {c['status']:<11}[/]{escape(label)} [dim]· {escape(c.get('reason', ''))}[/]"
+    word = c["label"]
     # An unverified quote passed every check that ran, so it is drawn plain.
     start = f"? {word:<11}" if word == "unverified" else f"[green]+ {word:<11}[/]"
     credit = "".join(f" · {part}" for part in (c.get("license"), c.get("credit")) if part)

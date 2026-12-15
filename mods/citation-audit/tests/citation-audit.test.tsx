@@ -6,10 +6,11 @@ import type { AuditReport } from '../types'
 const STRIPPED: AuditReport = {
   mode: 'strip',
   outcome: 'delivered',
-  content: [{ type: 'text', text: 'The rate was 4.8 percent [c1]. Youth unemployment fell.\n\n[c1]: https://data.gov.ie/dataset/mum01-seasonally-adjusted-monthly-unemployment' }],
+  summary: [{ tone: 'ok', text: '1 passed' }, { tone: 'error', text: '1 stripped' }],
+  delivered: { content: [{ type: 'text', text: 'The rate was 4.8 percent [c1]. Youth unemployment fell.\n\n[c1]: https://data.gov.ie/dataset/mum01-seasonally-adjusted-monthly-unemployment' }] },
   citations: [
-    { key: 'c1', name: 'MUM01 - Seasonally Adjusted Monthly Unemployment', url: 'https://data.gov.ie/dataset/mum01-seasonally-adjusted-monthly-unemployment', status: 'passed', quote: 'verified', license: 'CC BY 4.0', credit: 'Central Statistics Office', reasons: [] },
-    { key: 'c2', name: 'MUM01 - Seasonally Adjusted Monthly Unemployment', url: 'https://data.gov.ie/dataset/mum01-seasonally-adjusted-monthly-unemployment', status: 'stripped', quote: 'not found', reasons: ['quoted text does not appear'] },
+    { key: 'c1', name: 'MUM01 - Seasonally Adjusted Monthly Unemployment', url: 'https://data.gov.ie/dataset/mum01-seasonally-adjusted-monthly-unemployment', status: 'passed', label: 'verified', quote: 'verified', license: 'CC BY 4.0', credit: 'Central Statistics Office', reasons: [] },
+    { key: 'c2', name: 'MUM01 - Seasonally Adjusted Monthly Unemployment', url: 'https://data.gov.ie/dataset/mum01-seasonally-adjusted-monthly-unemployment', status: 'stripped', label: 'stripped', quote: 'not found', reasons: ['quoted text does not appear'], reason: 'quoted text does not appear' },
   ],
   findings: [{ interceptor: 'citation-quote-check', severity: 'error', path: '_meta["io.github.olaservo/citations"][1].text', message: 'quoted text does not appear' }],
 }
@@ -17,15 +18,17 @@ const STRIPPED: AuditReport = {
 const BLOCKED: AuditReport = {
   mode: 'block',
   outcome: 'blocked',
+  summary: [{ tone: 'error', text: 'blocked (-32602)' }],
   error: { code: -32602, message: 'Interceptor validation failed', reasons: ['citation-quote-check: quoted text does not appear'] },
-  citations: [{ ...STRIPPED.citations[1]!, status: 'flagged' }],
+  citations: [{ ...STRIPPED.citations[1]!, status: 'flagged', label: 'flagged' }],
   findings: STRIPPED.findings,
 }
 
 const UNCITED: AuditReport = {
   mode: 'audit',
   outcome: 'delivered',
-  content: [{ type: 'text', text: 'Consumer prices rose 2.8 percent.' }],
+  summary: [{ tone: 'warning', text: 'no citations' }],
+  delivered: { content: [{ type: 'text', text: 'Consumer prices rose 2.8 percent.' }] },
   citations: [],
   findings: [{ interceptor: 'citation-binding', severity: 'warn', path: '_meta["io.github.olaservo/citations"]', message: 'result carries no citations, so its claims cannot be traced to a source' }],
 }
@@ -54,8 +57,8 @@ test('a statistics call is answered with the audited content and a note for the 
 
   expect(runs[0]?.argv.slice(-2)).toEqual(['src/interceptors/audit-cli.ts', 'audit'])
   expect(runs[0]?.cwd).toBe('/work/citation-audit-demo')
-  expect(JSON.parse(runs[0]?.stdin ?? '{}')).toEqual({ name: 'statistics', arguments: { topic: 'unemployment' } })
-  expect(ran.result).toEqual(STRIPPED.content)
+  expect(JSON.parse(runs[0]?.stdin ?? '{}')).toEqual({ call: { name: 'statistics', arguments: { topic: 'unemployment' } } })
+  expect(ran.result).toEqual(STRIPPED.delivered!.content)
   expect(ran.context?.[0]).toContain('1 passed, 1 stripped')
   expect(ran.context?.[0]).toContain('- [c2] quoted text does not appear')
 })
@@ -137,7 +140,7 @@ test('the band above the prompt shows the last audit until it is hidden', async 
 test('an answer with no citations is delivered with a warning', async ($, on) => {
   session(on, UNCITED)
   const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'inflation', tool_use_id: 'call-2' })
-  expect(ran.result).toEqual(UNCITED.content)
+  expect(ran.result).toEqual(UNCITED.delivered!.content)
   expect(ran.context?.[0]).toContain('no citations')
   expect(ran.context?.[0]).toContain('- warn: result carries no citations')
 
@@ -148,8 +151,8 @@ test('an answer with no citations is delivered with a warning', async ($, on) =>
 })
 
 test('a quote with no copy of its source to check reads as unverified', async ($, on) => {
-  const quoted = { ...STRIPPED.citations[0]!, key: 'c5', quote: 'unverified' as const }
-  session(on, { ...STRIPPED, citations: [STRIPPED.citations[0]!, quoted], findings: [] })
+  const quoted = { ...STRIPPED.citations[0]!, key: 'c5', label: 'unverified' as const, quote: 'unverified' as const }
+  session(on, { ...STRIPPED, summary: [{ tone: 'ok', text: '2 passed (1 unverified)' }], citations: [STRIPPED.citations[0]!, quoted], findings: [] })
   const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment', tool_use_id: 'call-3' })
   expect(ran.context?.[0]).toContain('2 passed (1 unverified)')
   expect(ran.context?.[0]).toContain('quote unverified')
