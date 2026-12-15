@@ -114,7 +114,7 @@ The gateway passes the citations on only to a client that declares support, so i
 
 Ukjae Jeong's prototype of SEP-2624 in goose ([branch](https://github.com/jeongukjae/aaif-goose/tree/interceptors), discussed in [aaif-goose/goose#14119](https://github.com/aaif-goose/goose/issues/14119)) makes goose the host. Goose discovers the Interceptor Server as an extension, hides its tools, and runs the chain on every tool result. It sends no overrides or config, so each interceptor runs in its declared mode. `CITATION_AUDIT_MODE` declares the modes that `audit`, `strip`, or `block` set as overrides in the other hosts. Goose does not declare the citations extension, so `PORTAL_CITE_UNDECLARED=1` makes the portal send citations anyway.
 
-Build goose from the branch. It pins rmcp 3.5.1, which reads a result whose only extra field is `_meta.serverInfo`, as the TypeScript SDK sends on `interceptors/list`, as an empty `CallToolResult`. Discovery then fails with "Unexpected response type". rmcp 3.9.0 fixes this, so update the lockfile before building:
+Build goose from the branch. The branch pins rmcp 3.5.1, and with it goose's discovery fails with "Unexpected response type". The TypeScript SDK adds `_meta` to every result, and rmcp 3.5.1 reads an `interceptors/list` result with `_meta` as an empty `CallToolResult`. rmcp 3.9.0 fixes this, so update the lockfile before building:
 
 ```
 git clone --branch interceptors https://github.com/jeongukjae/aaif-goose.git
@@ -127,14 +127,17 @@ cargo build -p goose-cli
 From this folder, with goose's provider configured:
 
 ```
-goose run --no-session   --with-extension "portal:PORTAL_CITE_UNDECLARED=1 node --import tsx src/citations/portal-server.ts"   --with-extension "citations:CITATION_AUDIT_MODE=strip node --import tsx src/interceptors/interceptor-server.ts"   --text "Call the portal statistics tool with topic unemployment, then quote the tool's text."
+goose run --no-session \
+  --with-extension "portal:PORTAL_CITE_UNDECLARED=1 node --import tsx src/citations/portal-server.ts" \
+  --with-extension "citations:CITATION_AUDIT_MODE=strip node --import tsx src/interceptors/interceptor-server.ts" \
+  --text "Call the portal statistics tool with topic unemployment, then quote the tool's text."
 ```
 
 In `strip` mode the model gets the filtered text, with the `c2` and `c4` markers and link definitions removed. In `block` mode goose replaces the result with an error that starts "Tool response blocked by interceptor:" and lists the findings. Goose's providers send the model only the result's `content`, so the citations in `_meta` stay with the host, and goose draws nothing from them.
 
 ## In fast-agent
 
-`fast-agent/` makes [fast-agent](https://github.com/evalstate/fast-agent) the host, in its live TUI (`--live`) or the classic one. Run in the live TUI on Windows 11 with 0.10.82. The tests in `fast-agent/tests` also pass on its main at 0dd10d9c.
+`fast-agent/` makes [fast-agent](https://github.com/evalstate/fast-agent) the host, in its live TUI (`--live`) or the classic one. Tested in the live TUI on Windows 11 with 0.10.82. The tests in `fast-agent/tests` also pass on fast-agent's main at 0dd10d9c. `npm run test:fast-agent` runs them with uv.
 
 - An agent card hook (`after_tool_call`) runs the interceptors on each `statistics` result before the model sees it. fast-agent keeps a result's `_meta`, so the hook audits the result the model would have got, with no second call to the tool. In `strip` mode the model gets the filtered text. In `block` mode, or when the audit cannot run, it gets an error.
 - A plugin draws the audited citations under the turn. `/citation-audit` lists the findings, and `/citation-audit audit`, `strip`, or `block` sets the mode for the next call. `CITATION_AUDIT_MODE` sets the mode at start.

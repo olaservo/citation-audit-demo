@@ -1,7 +1,7 @@
 // The host: an MCP client of both servers and the invoker in SEP-2624 terms.
 // Calls a tool on the portal server and audits the result's citations on
-// the response phase. Used by the terminal demo, the Claude Code mod, and
-// the gateway.
+// the response phase. Used by the terminal demo, the gateway, and the CLIs
+// that the Claude Code mod and the fast-agent plugin run.
 import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
@@ -23,10 +23,8 @@ import {
     type ValidationSummary
 } from './invoker.ts';
 import { CITATIONS_EXTENSION, type CitedToolResult } from '../citations/types.ts';
-import { MODES, type AuditMode } from './modes.ts';
+import type { AuditMode } from './modes.ts';
 import { INTERCEPTORS_EXTENSION, type Interceptor, type InterceptorOverrides, type Severity } from './types.ts';
-
-export { MODES, type AuditMode } from './modes.ts';
 
 const CONFIG: Record<string, Record<string, unknown>> = {
     // Warn the reader when an answer names no source at all.

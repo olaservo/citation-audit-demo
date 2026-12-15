@@ -1,8 +1,9 @@
 // Terminal demo. Calls the `statistics` tool and prints what the host's
 // audit of each result found and delivered.
 import type { Stripped } from './citation-checks.ts';
-import { callAndAudit, closeHost, connect, MODES, startHost } from './host.ts';
+import { callAndAudit, closeHost, connect, startHost } from './host.ts';
 import type { MutationSummary, ValidationSummary } from './invoker.ts';
+import { MODES } from './modes.ts';
 import { CITATIONS_PATH, citationsOf, type Citation, type CitedToolResult } from '../citations/types.ts';
 import { INTERCEPTORS_EXTENSION, type InterceptorOverrides } from './types.ts';
 

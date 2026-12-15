@@ -5,14 +5,11 @@
 //   tsx src/interceptors/result-cli.ts strip < result.json
 import { text } from 'node:stream/consumers';
 
-import { auditResult, invocationLog, MODES, report, startAuditor, type AuditMode } from './host.ts';
 import type { CitedToolResult } from '../citations/types.ts';
+import { auditResult, invocationLog, report, startAuditor } from './host.ts';
+import { MODES, parseMode } from './modes.ts';
 
-const mode = (process.argv[2] ?? 'audit') as AuditMode;
-if (!(mode in MODES)) {
-    console.error(`unknown mode "${mode}": expected ${Object.keys(MODES).join(', ')}`);
-    process.exit(2);
-}
+const mode = parseMode(process.argv[2] ?? 'audit', 'mode');
 
 const result = JSON.parse(await text(process.stdin)) as CitedToolResult;
 const auditor = await startAuditor();

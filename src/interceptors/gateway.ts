@@ -6,11 +6,11 @@ import { McpServer, ProtocolError, type CallToolResult } from '@modelcontextprot
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 
 import { citationsCapability } from '../citations/client-capabilities.ts';
-import { callAndAudit, invocationLog, MODES, report, startHost, type AuditMode, type Host } from './host.ts';
 import { withCitations } from '../citations/types.ts';
+import { callAndAudit, invocationLog, report, startHost, type Host } from './host.ts';
+import { MODES, parseMode } from './modes.ts';
 
-const mode = (process.env.GATEWAY_MODE ?? 'strip') as AuditMode;
-if (!(mode in MODES)) throw new Error(`unknown GATEWAY_MODE "${mode}": expected ${Object.keys(MODES).join(', ')}`);
+const mode = parseMode(process.env.GATEWAY_MODE ?? 'strip', 'GATEWAY_MODE');
 
 // The gateway reads citations and draws nothing, so it declares the
 // capability to the portal server without `render`.

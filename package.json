@@ -12,6 +12,7 @@
     "demo": "tsx src/interceptors/demo.ts",
     "test": "tsx --test test/*.test.ts",
     "test:mod": "claude plugin test mods/citation-audit",
+    "test:fast-agent": "uv run --no-project --with fast-agent-mcp --with pytest --with pytest-asyncio pytest fast-agent/tests",
     "probe": "tsx probe/run.ts",
     "typecheck": "tsc --noEmit"
   },

@@ -11,6 +11,7 @@ The demo follows SEP-3094 (citations) at 109bbfe and SEP-2624 (interceptors) at 
 | Clients declare support with a top-level `citations` capability. | Clients declare an extension. | The SDK drops capabilities it does not know, and the maintainers want citations to be an extension. |
 | Each citation can say whether it is for the user or the model (`audience`). | No `audience`. | Few clients act on it, and the proposed result shape removes it from tool results. The demo decides by placement: markers in the text are for the model, citation details in `_meta` are for the host. |
 | A citation is tied to a claim by a markdown link in the text. | Also allows `pointer`, a JSON Pointer to a value in the result. | Structured data has no text to put a link in. |
+| A server omits citations for a client that did not declare support. | With `PORTAL_CITE_UNDECLARED=1` the portal sends them to every client. | goose's prototype and fast-agent audit citations as hosts, and neither can declare the extension. |
 | No license field. | Reads `license`, and the portal can refuse a client that won't show citations. | Open data licenses often require credit. This was the use case the Open Knowledge Foundation raised. |
 
 ## SEP-2624
