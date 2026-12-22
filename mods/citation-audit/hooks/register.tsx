@@ -25,7 +25,7 @@ async function currentMode($: EngineInterface, configured: AuditMode): Promise<A
   return (await read($, mode)) ?? configured
 }
 
-function counts(audit: AuditRecord): string {
+function counts(audit: Pick<AuditReport, 'summary'>): string {
   return audit.summary.map(part => part.text).join(', ')
 }
 
