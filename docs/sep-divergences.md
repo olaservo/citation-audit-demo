@@ -11,7 +11,7 @@ The demo follows SEP-3094 (citations) at 109bbfe and SEP-2624 (interceptors) at 
 | Clients declare support with a top-level `citations` capability. | Clients declare an extension. | The SDK drops capabilities it does not know, and the maintainers want citations to be an extension. |
 | Each citation can say whether it is for the user or the model (`audience`). | No `audience`. | Few clients act on it, and the proposed result shape removes it from tool results. The demo decides by placement: markers in the text are for the model, citation details in `_meta` are for the host. |
 | A citation is tied to a claim by a markdown link in the text. | Also allows `pointer`, a JSON Pointer to a value in the result. | Structured data has no text to put a link in. |
-| A server omits citations for a client that did not declare support. | With `PORTAL_CITE_UNDECLARED=1` the portal sends them to every client. | goose's prototype and fast-agent audit citations as hosts, and neither can declare the extension. |
+| A server omits citations for a client that did not declare support. | With `PORTAL_CITE_UNDECLARED=1` the portal sends them to every client. | goose's prototype, fast-agent, and the Claude Code mod audit citations as hosts, and none of them can declare the extension. |
 | No license field. | Reads `license`, and the portal can refuse a client that won't show citations. | Open data licenses often require credit. This was the use case the Open Knowledge Foundation raised. |
 
 ## SEP-2624
@@ -26,4 +26,4 @@ The demo follows SEP-3094 (citations) at 109bbfe and SEP-2624 (interceptors) at 
 
 The MCP specification does not say. The [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) describes a tool result's `_meta` as "not intended for model context", and SEP-3094 allows a client to pass citations to the model. The demo's host does not pass them.
 
-Claude Code 2.1.322, 2.1.323, and 2.1.325 keep a result's `_meta` in the session record and do not show it to the model. An unknown top-level field is dropped. Details are in the [mod README](../mods/citation-audit/README.md).
+Claude Code keeps a result's `_meta` in the session record and does not show it to the model (tested on 2.1.322, 2.1.323, 2.1.325, and 2.1.356). An unknown top-level field is dropped. Details are in the [mod README](../mods/citation-audit/README.md).

@@ -76,8 +76,8 @@ function cite(slug: string, { id, ...extra }: Partial<Citation> = {}): Citation 
 // answer a client that will not show them. The SEP does not define this.
 const REQUIRE_RENDER = process.env.PORTAL_REQUIRE_RENDER === '1';
 // With PORTAL_CITE_UNDECLARED=1 the portal sends citations to every client,
-// for a host such as goose that audits them without declaring support. The
-// SEP has a server omit them.
+// for a host such as goose or Claude Code that audits them without declaring
+// support. The SEP has a server omit them.
 const CITE_UNDECLARED = process.env.PORTAL_CITE_UNDECLARED === '1';
 const REFUSAL =
     'The datasets behind this answer are licensed on condition of attribution. ' +

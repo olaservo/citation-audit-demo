@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
 import type { AuditMode, AuditRecord, AuditReport, CitationRow } from '../types'
 
@@ -123,15 +123,20 @@ async function openUrl($: EngineInterface, url: string): Promise<void> {
 /** Where the citations sit in a tool result. Matches CITATIONS_PATH in src/citations/types.ts. */
 const CITATIONS_PATH = '_meta["io.github.olaservo/citations"]'
 
-/**
- * Runs src/interceptors/audit-cli.ts with the call: it calls the tool itself, as
- * a client that declares citations, and runs the interceptors over the result.
- * Claude Code's own MCP client hands a mod the result's `content` and not its `_meta`.
- */
-async function runAudit($: EngineInterface, dir: string, current: AuditMode, args: Record<string, unknown>): Promise<AuditReport> {
+/** Opens the pane, or brings it back. Escape closes it. */
+function openPane($: EngineInterface) {
+  return $.ui.open({ id: PANE, title: 'Citation audit', closeOnEscape: true })
+}
+
+/** Runs the interceptors over the portal's result with src/interceptors/audit-cli.ts. */
+async function runAudit($: EngineInterface, dir: string, current: AuditMode, called: McpToolResult): Promise<AuditReport> {
+  // Beside `structuredContent`, Claude Code moves the server's own blocks,
+  // which hold the markers, to `serverContent`.
+  const { content, serverContent, structuredContent, _meta } = called
+  const result = { content: serverContent ?? content, ...(structuredContent !== undefined && { structuredContent }), _meta }
   const ran = await $.process.run(['node', '--import', 'tsx', 'src/interceptors/audit-cli.ts', current], {
     cwd: dir,
-    stdin: JSON.stringify({ call: { name: 'statistics', arguments: args } }),
+    stdin: JSON.stringify({ result }),
     timeoutMs: 60_000,
   })
   if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').pop() || `audit-cli exited ${ran.exitCode}`)
@@ -156,7 +161,8 @@ function contextFor(report: AuditReport): string {
 }
 
 export const register: Register = (on, options) => {
-  const tool = `mcp__${String(options.server || 'portal')}__statistics`
+  const server = String(options.server || 'portal')
+  const tool = `mcp__${server}__statistics`
   const configured: AuditMode = isMode(options.mode) ? options.mode : 'audit'
 
   on('session.start', async ($, e, next) => {
@@ -172,7 +178,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'citation-audit' }, async ($, e) => {
     const wanted = e.args.trim()
     if (wanted === '') {
-      await $.ui.open({ id: PANE, title: 'Citation audit' })
+      await openPane($)
       return { text: `Citation audit pane opened. Mode: ${await currentMode($, configured)}.` }
     }
     if (!isMode(wanted)) return { text: `Unknown mode "${wanted}". Use audit, strip, or block.` }
@@ -190,7 +196,13 @@ export const register: Register = (on, options) => {
 
     let report: AuditReport
     try {
-      report = await runAudit($, dir, current, args)
+      // `next(e)` would leave out the result's `_meta`, where the citations are.
+      const called = await $.mcp.call(server, 'statistics', args)
+      if (called.isError) return { deny: called.content.map(block => block.text ?? '').join('\n') }
+      // The portal puts its name in every result's `_meta`. With none, the
+      // citations were left out on the way here, and the answer is not uncited.
+      if (!called._meta) throw new Error('Claude Code passed on no `_meta`. It needs 2.1.353 or later, and no other mod that can edit MCP results')
+      report = await runAudit($, dir, current, called)
     } catch (err) {
       return { deny: `citation-audit: the audit could not run: ${err instanceof Error ? err.message : String(err)}` }
     }
@@ -243,7 +255,7 @@ export const register: Register = (on, options) => {
     const { Box, Button, Text } = els
     const buttons = (
       <Box flexShrink={0} marginLeft={1}>
-        <Button key="details" label="Details" onPress={() => $.ui.open({ id: PANE, title: 'Citation audit' })} />
+        <Button key="details" label="Details" onPress={() => openPane($)} />
         <Button key="hide" label="Hide" onPress={() => update($, hidden, () => last.id)} />
       </Box>
     )

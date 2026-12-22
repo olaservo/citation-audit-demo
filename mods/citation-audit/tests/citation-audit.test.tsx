@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import type { CommandRunInput, On } from 'claude-code'
+import type { CommandRunInput, McpToolResult, On } from 'claude-code'
 
 import type { AuditReport } from '../types'
 
@@ -38,33 +38,82 @@ const ABOVE_PROMPT = { hasSurvey: false, isCollapsed: false, isWorking: false, m
 /** The engine stamps a run's origin and presentation; a test names the rest. */
 const command = (args: string) => ({ command: 'citation-audit', args }) as CommandRunInput
 
-/** Stands in for the engine and for src/interceptors/audit-cli.ts, which prints `report`. */
-function session(on: On, report: AuditReport, exitCode = 0) {
+/** The portal's result as `$.mcp.call` hands it to the mod. */
+const CALLED: McpToolResult = {
+  content: [{ type: 'text', text: 'The rate was 4.8 percent [c1]. Youth unemployment fell [c2].' }],
+  isError: false,
+  _meta: { 'io.github.olaservo/citations': [{ id: 'c1' }, { id: 'c2' }] },
+}
+
+/** Stands in for the engine, the portal, and src/interceptors/audit-cli.ts, which prints `report`. */
+function session(on: On, report: AuditReport, { exitCode = 0, called = CALLED }: { exitCode?: number; called?: McpToolResult } = {}) {
   const runs: { argv: readonly string[]; cwd?: string; stdin?: string }[] = []
+  const calls: Record<string, unknown>[] = []
   on('ui.status', () => ({ value: undefined }))
   on('env.get', () => ({ value: 'Windows_NT' }))
   on('session.cwd', () => ({ value: '/work/citation-audit-demo' }))
+  on('mcp.call', (_, e) => {
+    expect(e.server).toBe('portal')
+    expect(e.tool).toBe('statistics')
+    calls.push(e.args)
+    return { value: called }
+  })
   on('process.run', (_, e) => {
     runs.push({ argv: e.argv, cwd: e.init?.cwd, stdin: e.init?.stdin })
     return { value: { exitCode, stdout: JSON.stringify(report), stderr: 'boom', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return runs
+  return { runs, calls }
 }
 
 test('a statistics call is answered with the audited content and a note for the model', async ($, on) => {
-  const runs = session(on, STRIPPED)
+  const { runs, calls } = session(on, STRIPPED)
   const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment' })
 
+  expect(calls).toEqual([{ topic: 'unemployment' }])
   expect(runs[0]?.argv.slice(-2)).toEqual(['src/interceptors/audit-cli.ts', 'audit'])
   expect(runs[0]?.cwd).toBe('/work/citation-audit-demo')
-  expect(JSON.parse(runs[0]?.stdin ?? '{}')).toEqual({ call: { name: 'statistics', arguments: { topic: 'unemployment' } } })
+  expect(JSON.parse(runs[0]?.stdin ?? '{}')).toEqual({ result: { content: CALLED.content, _meta: CALLED._meta } })
   expect(ran.result).toEqual(STRIPPED.delivered!.content)
   expect(ran.context?.[0]).toContain('1 passed, 1 stripped')
   expect(ran.context?.[0]).toContain('- [c2] quoted text does not appear')
 })
 
+test('a structured result is audited with the text the portal sent', async ($, on) => {
+  const structuredContent = { unit: 'thousand' }
+  const { runs } = session(on, STRIPPED, {
+    called: { ...CALLED, content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent, serverContent: CALLED.content },
+  })
+  await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'population' })
+  expect(JSON.parse(runs[0]?.stdin ?? '{}')).toEqual({ result: { content: CALLED.content, structuredContent, _meta: CALLED._meta } })
+})
+
+test('a result that arrives without `_meta` is refused, not reported as uncited', async ($, on) => {
+  const { runs } = session(on, UNCITED, { called: { content: CALLED.content, isError: false } })
+  const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment' })
+  expect(ran.deny).toContain('passed on no `_meta`')
+  expect(runs.length).toBe(0)
+})
+
+test("the portal's own error reaches the model", async ($, on) => {
+  const { runs } = session(on, STRIPPED, { called: { content: [{ type: 'text', text: 'This portal answers only clients that declare' }], isError: true } })
+  const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment' })
+  expect(ran.deny).toBe('This portal answers only clients that declare')
+  expect(runs.length).toBe(0)
+})
+
+test('Escape closes the pane', async ($, on) => {
+  session(on, STRIPPED)
+  const opened: unknown[] = []
+  on('ui.open', (_, e) => {
+    opened.push(e)
+    return { value: { isPlaced: true } }
+  })
+  await $.command.run(command(''))
+  expect(opened).toEqual([{ id: 'citation-audit', title: 'Citation audit', closeOnEscape: true }])
+})
+
 test('/citation-audit sets the mode the next call runs in', async ($, on) => {
-  const runs = session(on, STRIPPED)
+  const { runs } = session(on, STRIPPED)
   expect((await $.command.run(command('strip'))).text).toBe('Citation audit mode: strip.')
   expect((await $.command.run(command('nope'))).text).toContain('Unknown mode')
   await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment' })
@@ -79,16 +128,17 @@ test('a blocked result is refused with the interceptor error', async ($, on) => 
 })
 
 test('a failed audit refuses the call', async ($, on) => {
-  session(on, STRIPPED, 1)
+  session(on, STRIPPED, { exitCode: 1 })
   const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment' })
   expect(ran.deny).toContain('the audit could not run: boom')
 })
 
 test('other tools are left alone', async ($, on) => {
-  const runs = session(on, STRIPPED)
+  const { runs, calls } = session(on, STRIPPED)
   on('tool.call', () => ({ result: 'untouched' }))
   const ran = await $.tool.call({ tool: 'Read', file_path: 'a.md' })
   expect(ran.result).toBe('untouched')
+  expect(calls.length).toBe(0)
   expect(runs.length).toBe(0)
 })
 
@@ -113,7 +163,7 @@ test('the tool row lists the citations and links only a passed one', async ($, o
 })
 
 test('the band above the prompt shows the last audit until it is hidden', async ($, on) => {
-  const runs = session(on, STRIPPED)
+  const { runs } = session(on, STRIPPED)
   const mount = () => $.ui.mount({ plugin: 'citation-audit', component: 'AbovePrompt', surface: 'terminal', props: ABOVE_PROMPT })
 
   let ui = await mount()

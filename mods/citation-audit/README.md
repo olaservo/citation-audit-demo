@@ -1,6 +1,6 @@
 # citation-audit mod for Claude Code
 
-Makes Claude Code the host in the [citation audit demo](../../README.md). Written against Claude Code 2.1.322 and rechecked on 2.1.323 and 2.1.325. The screenshots are from 2.1.325.
+Makes Claude Code the host in the [citation audit demo](../../README.md). Needs Claude Code 2.1.353 or later. Tested on 2.1.356. The screenshots are from 2.1.325.
 
 ## Install
 
@@ -17,7 +17,7 @@ Or install it from this repo's marketplace, inside Claude Code:
 /plugin install citation-audit@citation-audit-demo
 ```
 
-To start Claude Code somewhere else, set the mod's `demoDir` option to the clone and add the portal server to that session's MCP config.
+To start Claude Code somewhere else, set the mod's `demoDir` option to the clone and add the portal server to that session's MCP config, with `PORTAL_CITE_UNDECLARED=1` in its `env` as in `.mcp.json`.
 
 ## Use
 
@@ -27,7 +27,7 @@ Ask for statistics on `unemployment`, `population`, or `inflation`.
 - A band above the prompt shows the last audit, one line per citation. Only a passed citation is drawn as a link, with its license, who to credit, and an `open` button.
 - The same lines appear under the tool call's row.
 - An answer with no citations gets a warning line.
-- `/citation-audit` opens a pane with the findings. `/citation-audit audit`, `strip`, or `block` sets the mode, matching scenarios 2 to 4 in the main README.
+- `/citation-audit` opens a pane with the findings, which Escape closes. `/citation-audit audit`, `strip`, or `block` sets the mode, matching scenarios 2 to 4 in the main README.
 - In `block` mode the model receives the `-32602` error in place of the result.
 
 The `unemployment` answer in `strip` mode:
@@ -46,19 +46,23 @@ The same answer in `block` mode:
 
 ## How it works
 
-A mod cannot read a result's `_meta` and cannot call an interceptor. So for each `statistics` call the mod runs `src/interceptors/audit-cli.ts`, which calls the tool itself, runs the interceptors, and prints a report. The portal server in `.mcp.json` only lists the tool for the model. Each call starts three Node processes.
+The mod answers each `statistics` call itself. It calls the tool with `$.mcp.call`, which returns the result's `_meta`, and hands that result to `src/interceptors/audit-cli.ts`, which runs the interceptors and prints a report. A mod cannot call an interceptor, so each call starts two Node processes, the script and the Interceptor Server.
+
+Claude Code does not declare the citations extension, so `PORTAL_CITE_UNDECLARED=1` in `.mcp.json` makes the portal send citations anyway.
+
+Before 2.1.353, and while another mod may edit MCP results, Claude Code leaves `_meta` out. The mod then refuses the result, since it cannot tell a cited answer from an uncited one.
 
 `types/index.d.ts` copies the report types from `src/interceptors/host.ts`. Keep the two in step.
 
 ## What Claude Code passes on
 
-Tested on 2.1.322, 2.1.323, and 2.1.325 with a server that puts a marker in each part of a result. `npm run probe` reruns the test with the server in [`probe/`](../../probe). On 2.1.325 the outcome was the same over protocol 2025-06-18 and 2026-07-28.
+Tested on 2.1.356 with a server that puts a marker in each part of a result. `npm run probe` reruns the test with the server in [`probe/`](../../probe). Before 2.1.353, `$.mcp.call` left out the result's `_meta` too.
 
-| Part of the result | Model | Mod | Session record |
-| --- | --- | --- | --- |
-| `content` text | yes | yes | yes |
-| A content block's own `_meta` | no | yes | yes |
-| Result `_meta` | no | no | yes |
-| Top-level `citations` | no | no | no |
+| Part of the result | Model | `tool.call` hook | `$.mcp.call` | Session record |
+| --- | --- | --- | --- | --- |
+| `content` text | yes | yes | yes | yes |
+| A content block's own `_meta` | no | yes | yes | yes |
+| Result `_meta` | no | no | yes | yes |
+| Top-level `citations` | no | no | no | no |
 
-"Mod" is the `tool.call` hook and `$.mcp.call`. "Session record" is `tool_use_result` in `stream-json` output. If the result has `structuredContent`, the model and the mod get that as text and the content blocks are dropped.
+"`tool.call` hook" is what `next(e)` returns to a mod. "Session record" is `tool_use_result` in `stream-json` output. If the result has `structuredContent`, the model and the hook get that as text and the content blocks are dropped. `$.mcp.call` returns those blocks as `serverContent`.
