@@ -8,6 +8,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 
 import type { CitedToolResult } from '../citations/types.ts';
+import { nameCitations } from './citation-checks.ts';
 import { INTERCEPTORS, type Config, type Hosted } from './hosted.ts';
 import {
     hookMatches,
@@ -162,7 +163,8 @@ function buildServer(): McpServer {
                 return { ...common, type: 'mutation', durationMs: Math.round(performance.now() - started), ...mutation };
             }
 
-            const { messages, info } = await runHosted(params, payload, config, () => entry.check!(payload, config));
+            const { messages: found, info } = await runHosted(params, payload, config, () => entry.check!(payload, config));
+            const messages = nameCitations(payload, found);
             const worst = messages.reduce<Severity | undefined>(
                 (top, message) => (top === undefined || SEVERITY_RANK[message.severity] > SEVERITY_RANK[top] ? message.severity : top),
                 undefined

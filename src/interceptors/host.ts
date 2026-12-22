@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
-import { citationIndex, listCitations, type QuoteOutcome, type Stripped } from './citation-checks.ts';
+import { citationIndex, listCitations, messagePrefix, type QuoteOutcome, type Stripped } from './citation-checks.ts';
 import {
     discover,
     messagesOf,
@@ -231,7 +231,8 @@ export function report(audit: Audit, mode: AuditMode): AuditReport {
     const citations = listCitations(audit.result).map(({ index, key, name, url, quotes: hasQuote, license, credit }): CitationRow => {
         const reasons = findings
             .filter(finding => citationIndex(finding.path) === index && finding.severity === 'error')
-            .map(finding => finding.message);
+            // The row names the citation already.
+            .map(finding => finding.message.replace(messagePrefix(audit.result, index), ''));
         // A quote the check did not look at is unverified.
         const quote = quotes?.[index] ?? (hasQuote ? 'unverified' : undefined);
         const status = stripped.has(index) ? 'stripped' : reasons.length > 0 ? 'flagged' : 'passed';

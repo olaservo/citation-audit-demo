@@ -72,6 +72,21 @@ export function citationIndex(path: string | undefined): number | undefined {
     return index === undefined ? undefined : Number(index);
 }
 
+/** What a message about the citation at `index` starts with, such as `[c4] "Regional Unemployment": `. */
+export function messagePrefix(result: CitedToolResult, index: number): string {
+    const raw = citationsOf(result);
+    const { id, name } = keysOf(Array.isArray(raw) ? raw[index] : undefined);
+    return `[${id ?? `#${index}`}]${name ? ` ${JSON.stringify(name)}` : ''}: `;
+}
+
+/** Names the citation in each message about one. A host may show a model the message alone, without `path` or the result. */
+export function nameCitations(result: CitedToolResult, messages: ValidationMessage[]): ValidationMessage[] {
+    return messages.map(message => {
+        const index = citationIndex(message.path);
+        return index === undefined ? message : { ...message, message: messagePrefix(result, index) + message.message };
+    });
+}
+
 /** The destination of the markdown link a citation is bound to, if any. */
 function markdownDestination(citation: Citation, links: ParsedLinks): string | undefined {
     if (citation.id) return links.definitions.get(normalizeLabel(citation.id));

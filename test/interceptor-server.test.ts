@@ -38,3 +38,18 @@ test('a check within timeoutMs returns its result, and the server still answers 
     const result = await invoke('citation-binding', cited(1), 10_000);
     assert.equal(result.valid, true);
 });
+
+test('a message about a citation starts with its label and name', async () => {
+    const payload = {
+        content: [{ type: 'text', text: 'Claim [c1].' }],
+        _meta: { [CITATIONS_META_KEY]: [{ id: 'c1', name: 'Rents (staging)', url: 'http://example.com/rents' }, { url: 'http://example.com/other' }] }
+    };
+    const { messages } = await invoke('citation-url-policy', payload);
+    assert.deepEqual(
+        messages?.map(message => message.message),
+        [
+            '[c1] "Rents (staging)": scheme "http" is not in the allow-list (https): http://example.com/rents',
+            '[#1]: scheme "http" is not in the allow-list (https): http://example.com/other'
+        ]
+    );
+});

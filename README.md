@@ -133,7 +133,7 @@ goose run --no-session \
   --text "Call the portal statistics tool with topic unemployment, then quote the tool's text."
 ```
 
-In `strip` mode the model gets the filtered text, with the `c2` and `c4` markers and link definitions removed. In `block` mode goose replaces the result with an error that starts "Tool response blocked by interceptor:" and lists the findings. Goose's providers send the model only the result's `content`, so the citations in `_meta` stay with the host, and goose draws nothing from them.
+In `strip` mode the model gets the filtered text, with the `c2` and `c4` markers and link definitions removed. In `block` mode goose replaces the result with an error that starts "Tool response blocked by interceptor:" and gives the first error of each validator that blocked. Goose's providers send the model only the result's `content`, so the citations in `_meta` stay with the host, and goose draws nothing from them.
 
 ## In fast-agent
 
