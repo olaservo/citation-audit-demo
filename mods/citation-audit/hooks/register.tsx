@@ -35,6 +35,13 @@ function citationLine(c: CitationRow): string {
     .join('  ')
 }
 
+/** The newest audits that fit in one kept value, which holds at most 100,000 characters. */
+function newest(list: readonly AuditRecord[]): AuditRecord[] {
+  let size = 2
+  const start = list.findLastIndex(audit => (size += JSON.stringify(audit).length + 1) > 100_000)
+  return list.slice(start + 1)
+}
+
 /** "audit · 2 passed, 3 flagged", each count in its colour. */
 function summary({ Text }: Els, audit: AuditRecord) {
   return [
@@ -208,7 +215,8 @@ export const register: Register = (on, options) => {
     }
 
     const { delivered, ...record } = report
-    await update($, audits, list => [...list, { ...record, id, topic: String(args.topic ?? '') }].slice(-50))
+    // Kept with the conversation, so a resumed one still marks the citations that failed.
+    await update($, audits, list => newest([...list, { ...record, id, topic: String(args.topic ?? '') }]), { lasts: 'transcript' })
     await update($, hidden, () => null)
     $.ui.status(`${current} · ${report.outcome === 'blocked' ? 'blocked' : counts(report)}`)
 
@@ -256,7 +264,7 @@ export const register: Register = (on, options) => {
     const buttons = (
       <Box flexShrink={0} marginLeft={1}>
         <Button key="details" label="Details" onPress={() => openPane($)} />
-        <Button key="hide" label="Hide" onPress={() => update($, hidden, () => last.id)} />
+        <Button key="hide" label="Hide" onPress={() => update($, hidden, () => last.id, { lasts: 'transcript' })} />
       </Box>
     )
     // The band may be three rows tall, so the buttons share the first row
@@ -314,7 +322,7 @@ export const register: Register = (on, options) => {
                 </Text>
               </Box>
             ))}
-            <Text dimColor>{list.length} audited calls this session.</Text>
+            <Text dimColor>{list.length} audited calls in this conversation.</Text>
           </Box>
         )}
       </Box>

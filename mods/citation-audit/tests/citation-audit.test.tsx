@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { CommandRunInput, McpToolResult, On } from 'claude-code'
 
-import type { AuditReport } from '../types'
+import type { AuditRecord, AuditReport } from '../types'
 
 const STRIPPED: AuditReport = {
   mode: 'strip',
@@ -185,6 +185,37 @@ test('the band above the prompt shows the last audit until it is hidden', async 
   ui = await mount()
   expect(await ui.find({ type: 'Text', text: /statistics\(unemployment\)/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('the audits and a hidden band are kept with the conversation', async ($, on) => {
+  session(on, STRIPPED)
+  const kept: string[] = []
+  on('state.set', (_, e, next) => {
+    if (e.lasts === 'transcript') kept.push(e.key)
+    return next(e)
+  })
+  await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment', tool_use_id: 'call-1' })
+  expect(kept).toEqual(['audits'])
+
+  const ui = await $.ui.mount({ plugin: 'citation-audit', component: 'AbovePrompt', surface: 'terminal', props: ABOVE_PROMPT })
+  await ui.press({ key: 'hide' })
+  await ui.unmount()
+  expect(kept).toEqual(['audits', 'hidden'])
+})
+
+test('the oldest audits go when the list outgrows a kept value', async ($, on) => {
+  const long = { ...STRIPPED, findings: [{ ...STRIPPED.findings[0]!, message: 'x'.repeat(30_000) }] }
+  session(on, long)
+  let ids: string[] = []
+  on('state.set', (_, e, next) => {
+    if (e.key === 'audits') ids = (e.value as AuditRecord[]).map(a => a.id)
+    return next(e)
+  })
+  for (const id of ['call-1', 'call-2', 'call-3', 'call-4', 'call-5']) {
+    const ran = await $.tool.call({ tool: 'mcp__portal__statistics', topic: 'unemployment', tool_use_id: id })
+    expect(ran.result).toEqual(STRIPPED.delivered!.content)
+  }
+  expect(ids).toEqual(['call-3', 'call-4', 'call-5'])
 })
 
 test('an answer with no citations is delivered with a warning', async ($, on) => {

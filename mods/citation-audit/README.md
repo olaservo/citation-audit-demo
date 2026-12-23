@@ -27,6 +27,7 @@ Ask for statistics on `unemployment`, `population`, or `inflation`.
 - A band above the prompt shows the last audit, one line per citation. Only a passed citation is drawn as a link, with its license, who to credit, and an `open` button.
 - The same lines appear under the tool call's row.
 - An answer with no citations gets a warning line.
+- The newest audits, about 18 `unemployment` calls' worth, are kept with the conversation and come back with `claude --resume`. An older call shows no citation list.
 - `/citation-audit` opens a pane with the findings, which Escape closes. `/citation-audit audit`, `strip`, or `block` sets the mode, matching scenarios 2 to 4 in the main README.
 - In `block` mode the model receives the `-32602` error in place of the result.
 
