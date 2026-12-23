@@ -156,6 +156,13 @@ In `strip` mode the model gets the filtered text, with the `c2` and `c4` markers
 - An agent card hook (`after_tool_call`) runs the interceptors on each `statistics` result before the model sees it. fast-agent keeps a result's `_meta`, so the hook audits the result the model would have got, with no second call to the tool. In `strip` mode the model gets the filtered text. In `block` mode, or when the audit cannot run, it gets an error.
 - A plugin draws the audited citations under the turn. `/citation-audit` lists the findings, and `/citation-audit audit`, `strip`, or `block` sets the mode for the next call. `CITATION_AUDIT_MODE` sets the mode at start.
 
+<details>
+<summary>Watch the demo (1:09)</summary>
+
+https://github.com/user-attachments/assets/14ceebca-b564-4788-ae46-d4b58969a57d
+
+</details>
+
 The plugin runs the demo's own code, so link it from the clone, after `npm install`. A copy does not work.
 
 ```
