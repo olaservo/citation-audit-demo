@@ -110,9 +110,23 @@ The gateway passes the citations on only to a client that declares support, so i
 
 ![Claude Code in strip mode: the statistics call with its audited citations under it, the model's answer, and the band above the prompt. Two citations passed, three were stripped, and one is flagged.](docs/screenshots/strip.png)
 
+<details>
+<summary>Watch the demo (1:12)</summary>
+
+https://github.com/user-attachments/assets/bfea4de2-f535-42b3-903a-4851d2b15e22
+
+</details>
+
 ## In goose
 
 Ukjae Jeong's prototype of SEP-2624 in goose ([branch](https://github.com/jeongukjae/aaif-goose/tree/interceptors), discussed in [aaif-goose/goose#14119](https://github.com/aaif-goose/goose/issues/14119)) makes goose the host. Goose discovers the Interceptor Server as an extension, hides its tools, and runs the chain on every tool result. It sends no overrides or config, so each interceptor runs in its declared mode. `CITATION_AUDIT_MODE` declares the modes that `audit`, `strip`, or `block` set as overrides in the other hosts. Goose does not declare the citations extension, so `PORTAL_CITE_UNDECLARED=1` makes the portal send citations anyway.
+
+<details>
+<summary>Watch the demo (1:18)</summary>
+
+https://github.com/user-attachments/assets/e37e3e4b-acc7-4b03-9979-415c66c97543
+
+</details>
 
 Build goose from the branch. The branch pins rmcp 3.5.1, and with it goose's discovery fails with "Unexpected response type". The TypeScript SDK adds `_meta` to every result, and rmcp 3.5.1 reads an `interceptors/list` result with `_meta` as an empty `CallToolResult`. rmcp 3.9.0 fixes this, so update the lockfile before building:
 
