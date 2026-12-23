@@ -1,6 +1,6 @@
 # citation-audit mod for Claude Code
 
-Makes Claude Code the host in the [citation audit demo](../../README.md). Needs Claude Code 2.1.353 or later. Tested on 2.1.356. The screenshots are from 2.1.325.
+Makes Claude Code the host in the [citation audit demo](../../README.md). Needs Claude Code 2.1.353 or later. Tested on 2.1.357, which the screenshots show.
 
 ## Install
 
